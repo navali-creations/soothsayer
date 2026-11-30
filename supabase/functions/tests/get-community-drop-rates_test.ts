@@ -16,6 +16,20 @@ import {
   supabaseUrls,
 } from "./_test-helpers.ts";
 
+const EMPTY_MANUAL_CARD_STATS = {
+  manual_count: 0,
+  manual_ratio: 0,
+  manual_contributors: 0,
+  manual_community_estimated_weight: null,
+  manual_community_estimated_chance: null,
+  manual_seen_vs_community_estimate: null,
+};
+const EMPTY_MANUAL_LEAGUE_STATS = {
+  manual_observed_total: 0,
+  manual_card_observed_total: 0,
+  manual_contributors: 0,
+};
+
 const _initCleanup = setupEnv({
   WRAECLAST_CARDS_API_KEY: "test-wraeclast-key",
   WRAECLAST_CARDS_CALLER_TOKEN: "test-caller-token",
@@ -52,6 +66,7 @@ type DropRateUpload = {
   league_id: string;
   device_id: string;
   ggg_uuid: string | null;
+  upload_source?: "app" | "manual";
   is_verified: boolean;
   is_suspicious: boolean;
   total_cards_uploaded: number;
@@ -286,6 +301,7 @@ function buildPersistedAggregateMocks({
           count: 0,
           contributors: new Set(),
           verified_count: 0,
+          ...EMPTY_MANUAL_CARD_STATS,
           verified_contributors: new Set(),
         });
       }
@@ -368,6 +384,62 @@ function buildPersistedAggregateMocks({
     }
   }
 
+  for (const stats of leagueEstimates) {
+    const manualUploads = uploads.filter(
+      (u) =>
+        u.upload_source === "manual" &&
+        (stats.aggregate_scope === "all" || !u.is_suspicious),
+    );
+    const identities = new Map(manualUploads.map((u) => [u.id, u.device_id]));
+    const rows = cardData.filter((row) => identities.has(row.upload_id));
+    Object.assign(stats, {
+      manual_observed_total: manualUploads.reduce(
+        (sum, u) => sum + u.total_cards_uploaded,
+        0,
+      ),
+      manual_card_observed_total: rows.reduce((sum, row) => sum + row.count, 0),
+      manual_contributors: new Set(identities.values()).size,
+    });
+    const grouped = new Map<
+      string,
+      { count: number; contributors: Set<string> }
+    >();
+    for (const row of rows) {
+      const group = grouped.get(row.card_id) ?? {
+        count: 0,
+        contributors: new Set<string>(),
+      };
+      group.count += row.count;
+      group.contributors.add(identities.get(row.upload_id)!);
+      grouped.set(row.card_id, group);
+    }
+    const anchorId = cards.find((card) => card.name === "Rain of Chaos")?.id;
+    const anchor = anchorId ? (grouped.get(anchorId)?.count ?? 0) : 0;
+    const weights = new Map(
+      [...grouped].map(([id, group]) => [
+        id,
+        anchor > 0
+          ? roundWeight(group.count ** 1.5 / (anchor ** 1.5 / 121400))
+          : null,
+      ]),
+    );
+    const total = [...weights.values()].reduce<number>(
+      (sum, weight) => sum + (weight ?? 0),
+      0,
+    );
+    for (const card of cardEstimates.filter(
+      (card) => card.aggregate_scope === stats.aggregate_scope,
+    )) {
+      const weight = weights.get(card.card_id) ?? null;
+      Object.assign(card, {
+        manual_count: grouped.get(card.card_id)?.count ?? 0,
+        manual_contributors: grouped.get(card.card_id)?.contributors.size ?? 0,
+        manual_community_estimated_weight: weight,
+        manual_community_estimated_chance:
+          weight !== null && total > 0 ? roundRatio(weight / total) : null,
+      });
+    }
+  }
   return { leagueEstimates, cardEstimates };
 }
 
@@ -674,6 +746,7 @@ quietTest(
             card_observed_total: 200,
             contributors: 2,
             verified_observed_total: 100,
+            ...EMPTY_MANUAL_LEAGUE_STATS,
             verified_card_observed_total: 100,
             verified_contributors: 1,
             excluded_suspicious_upload_count: 0,
@@ -691,6 +764,7 @@ quietTest(
                 ratio: 0.5,
                 contributors: 2,
                 verified_count: 70,
+                ...EMPTY_MANUAL_CARD_STATS,
                 verified_ratio: 0.7,
                 verified_contributors: 1,
               },
@@ -704,6 +778,7 @@ quietTest(
                 ratio: 0.5,
                 contributors: 2,
                 verified_count: 30,
+                ...EMPTY_MANUAL_CARD_STATS,
                 verified_ratio: 0.3,
                 verified_contributors: 1,
               },
@@ -769,6 +844,7 @@ quietTest(
             card_observed_total: 100,
             contributors: 1,
             verified_observed_total: 0,
+            ...EMPTY_MANUAL_LEAGUE_STATS,
             verified_card_observed_total: 0,
             verified_contributors: 0,
             excluded_suspicious_upload_count: 0,
@@ -786,6 +862,7 @@ quietTest(
                 ratio: 0.75,
                 contributors: 1,
                 verified_count: 0,
+                ...EMPTY_MANUAL_CARD_STATS,
                 verified_ratio: 0,
                 verified_contributors: 0,
               },
@@ -799,6 +876,7 @@ quietTest(
                 ratio: 0.25,
                 contributors: 1,
                 verified_count: 0,
+                ...EMPTY_MANUAL_CARD_STATS,
                 verified_ratio: 0,
                 verified_contributors: 0,
               },
@@ -857,6 +935,7 @@ quietTest(
               ratio: 0.8,
               contributors: 1,
               verified_count: 100,
+              ...EMPTY_MANUAL_CARD_STATS,
               verified_ratio: 0.8,
               verified_contributors: 1,
               community_estimated_weight: 121400,
@@ -876,6 +955,7 @@ quietTest(
               ratio: 0.2,
               contributors: 1,
               verified_count: 25,
+              ...EMPTY_MANUAL_CARD_STATS,
               verified_ratio: 0.2,
               verified_contributors: 1,
               community_estimated_weight: 15175,
@@ -1149,6 +1229,7 @@ quietTest(
             card_observed_total: 1000,
             contributors: 2,
             verified_observed_total: 900,
+            ...EMPTY_MANUAL_LEAGUE_STATS,
             verified_card_observed_total: 900,
             verified_contributors: 1,
             excluded_suspicious_upload_count: 0,
@@ -1166,6 +1247,7 @@ quietTest(
                 ratio: 0.6,
                 contributors: 2,
                 verified_count: 540,
+                ...EMPTY_MANUAL_CARD_STATS,
                 verified_ratio: 0.6,
                 verified_contributors: 1,
               },
@@ -1179,6 +1261,7 @@ quietTest(
                 ratio: 0.4,
                 contributors: 2,
                 verified_count: 360,
+                ...EMPTY_MANUAL_CARD_STATS,
                 verified_ratio: 0.4,
                 verified_contributors: 1,
               },
@@ -1205,6 +1288,7 @@ quietTest(
               card_observed_total: 100,
               contributors: 1,
               verified_observed_total: 0,
+              ...EMPTY_MANUAL_LEAGUE_STATS,
               verified_card_observed_total: 0,
               verified_contributors: 0,
               excluded_suspicious_upload_count: 1,
@@ -1222,6 +1306,7 @@ quietTest(
                   ratio: 0.6,
                   contributors: 1,
                   verified_count: 0,
+                  ...EMPTY_MANUAL_CARD_STATS,
                   verified_ratio: 0,
                   verified_contributors: 0,
                 },
@@ -1235,6 +1320,7 @@ quietTest(
                   ratio: 0.4,
                   contributors: 1,
                   verified_count: 0,
+                  ...EMPTY_MANUAL_CARD_STATS,
                   verified_ratio: 0,
                   verified_contributors: 0,
                 },
@@ -1362,6 +1448,7 @@ quietTest(
             card_observed_total: 150,
             contributors: 1,
             verified_observed_total: 4_000_000,
+            ...EMPTY_MANUAL_LEAGUE_STATS,
             verified_card_observed_total: 150,
             verified_contributors: 1,
             excluded_suspicious_upload_count: 0,
@@ -1379,6 +1466,7 @@ quietTest(
                 ratio: 0.4,
                 contributors: 1,
                 verified_count: 60,
+                ...EMPTY_MANUAL_CARD_STATS,
                 verified_ratio: 0.4,
                 verified_contributors: 1,
               },
@@ -1392,6 +1480,7 @@ quietTest(
                 ratio: 0.266666666667,
                 contributors: 1,
                 verified_count: 40,
+                ...EMPTY_MANUAL_CARD_STATS,
                 verified_ratio: 0.266666666667,
                 verified_contributors: 1,
               },
@@ -1402,6 +1491,132 @@ quietTest(
     } finally {
       fetchMock.restore();
       cleanupEnv();
+    }
+  },
+);
+
+quietTest(
+  "get-community-drop-rates — manual persisted and fallback metrics agree without changing verified totals",
+  async () => {
+    const responses = [];
+    for (const usePersistedAggregates of [true, false]) {
+      const fetchMock = mockFetch();
+      try {
+        setupDropRateMocks(fetchMock, {
+          usePersistedAggregates,
+          uploads: [
+            {
+              id: "manual",
+              league_id: "league-1",
+              device_id: "manual-person",
+              upload_source: "manual",
+              ggg_uuid: null,
+              is_verified: false,
+              is_suspicious: false,
+              total_cards_uploaded: 125,
+            },
+            {
+              id: "app",
+              league_id: "league-1",
+              device_id: "app-person",
+              ggg_uuid: "account",
+              is_verified: true,
+              is_suspicious: false,
+              total_cards_uploaded: 100,
+            },
+          ],
+          cards: [
+            { id: "rain", name: "Rain of Chaos" },
+            { id: "doctor", name: "The Doctor" },
+          ],
+          cardData: [
+            { upload_id: "manual", card_id: "rain", count: 100 },
+            { upload_id: "manual", card_id: "doctor", count: 25 },
+            { upload_id: "app", card_id: "rain", count: 50 },
+            { upload_id: "app", card_id: "doctor", count: 50 },
+          ],
+        });
+        const response = await handler(createFunctionRequest());
+        assertEquals(response.status, 200);
+        const body = await response.json();
+        assertEquals(body.leagues[0].observed_total, 225);
+        assertEquals(body.leagues[0].verified_observed_total, 100);
+        assertEquals(body.leagues[0].manual_observed_total, 125);
+        const doctor = body.cards.find(
+          (card: { name: string }) => card.name === "The Doctor",
+        ).leagues["league-1"];
+        assertEquals(doctor.manual_count, 25);
+        assertEquals(doctor.manual_ratio, 0.2);
+        assertEquals(doctor.manual_contributors, 1);
+        assertEquals(doctor.manual_community_estimated_weight, 15175);
+        responses.push(body);
+      } finally {
+        fetchMock.restore();
+      }
+    }
+    assertEquals(responses[0], responses[1]);
+  },
+);
+
+quietTest(
+  "get-community-drop-rates — sparse manual observations respect suspicion filters without inventing an anchor",
+  async () => {
+    for (const exclude of [false, true]) {
+      const responses = [];
+      for (const usePersistedAggregates of [true, false]) {
+        const fetchMock = mockFetch();
+        try {
+          setupDropRateMocks(fetchMock, {
+            usePersistedAggregates,
+            uploads: [
+              {
+                id: "manual",
+                league_id: "league-1",
+                device_id: "manual-person",
+                upload_source: "manual",
+                ggg_uuid: null,
+                is_verified: false,
+                is_suspicious: false,
+                total_cards_uploaded: 14,
+              },
+              {
+                id: "flagged",
+                league_id: "league-1",
+                device_id: "flagged-person",
+                upload_source: "manual",
+                ggg_uuid: null,
+                is_verified: false,
+                is_suspicious: true,
+                total_cards_uploaded: 100,
+              },
+            ],
+            cards: [{ id: "doctor", name: "The Doctor" }],
+            cardData: [
+              { upload_id: "manual", card_id: "doctor", count: 14 },
+              { upload_id: "flagged", card_id: "doctor", count: 100 },
+            ],
+          });
+          const response = await handler(
+            createFunctionRequest(
+              "poe1",
+              exclude ? "exclude_suspicious=true" : "",
+            ),
+          );
+          assertEquals(response.status, 200);
+          const body = await response.json();
+          const card = body.cards[0].leagues["league-1"];
+          assertEquals(card.manual_count, exclude ? 14 : 114);
+          assertEquals(card.manual_contributors, exclude ? 1 : 2);
+          assertEquals(card.manual_ratio, 1);
+          assertEquals(card.verified_count, 0);
+          assertEquals(card.manual_community_estimated_weight, null);
+          assertEquals(card.manual_community_estimated_chance, null);
+          responses.push(body);
+        } finally {
+          fetchMock.restore();
+        }
+      }
+      assertEquals(responses[0], responses[1]);
     }
   },
 );

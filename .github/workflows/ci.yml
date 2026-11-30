@@ -121,7 +121,33 @@ jobs:
           fail-on-cache-miss: true
 
       - name: Run type checks
-        run: pnpm typecheck
+        run: |
+          pnpm typecheck
+          pnpm typecheck:manual-upload
+
+  test-manual-upload:
+    name: Manual Upload CLI Tests
+    needs: [install, lint, typecheck]
+    if: "!contains(github.event.head_commit.message, '[ci] release')"
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v7
+      - name: Setup pnpm
+        uses: pnpm/action-setup@v6
+      - name: Setup Node.js
+        uses: actions/setup-node@v7
+        with:
+          node-version-file: .node-version
+      - name: Restore node_modules cache
+        uses: actions/cache/restore@v6
+        with:
+          path: node_modules
+          key: node-modules-${{ runner.os }}-node-${{ hashFiles('.node-version') }}-${{ env.NODE_MODULES_CACHE_VERSION }}-${{ hashFiles('pnpm-lock.yaml') }}
+          fail-on-cache-miss: true
+      - name: Run manual upload tests
+        run: pnpm test:manual-upload
 
   changes:
     name: Detect Changes
@@ -154,6 +180,8 @@ jobs:
             supabase-db:
               - 'supabase/migrations/**'
               - 'supabase/tests/**'
+              - 'supabase/functions/_shared/community-upload-statistics.ts'
+              - 'supabase/functions/tests/fixtures/community-upload-statistics.ts'
               - 'supabase/seed.sql'
               - 'supabase/config.toml'
             supabase-edge:
@@ -309,6 +337,9 @@ jobs:
 
       - name: Run database tests
         run: pnpx supabase test db
+
+      - name: Run manual upload migration and concurrency tests
+        run: pnpm test:manual-upload:db
 
       - name: Stop Supabase
         if: always()

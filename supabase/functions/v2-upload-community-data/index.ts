@@ -6,6 +6,7 @@ import {
   readGggToken,
   verifyGggIdentity,
 } from "../_shared/community-identity.ts";
+import { statisticalWarnings } from "../_shared/community-upload-statistics.ts";
 import { authorizeV2, responseJson } from "../_shared/utils.ts";
 
 // ---------------------------------------------------------------------------
@@ -24,53 +25,6 @@ interface RequestBody {
   device_id: string;
   is_packaged?: boolean;
   cards: CardEntry[];
-}
-
-// ---------------------------------------------------------------------------
-// Statistical helpers (Layer 1.5 fraud detection)
-// ---------------------------------------------------------------------------
-
-/** Benford's Law expected distribution for leading digits 1-9 */
-const BENFORD_EXPECTED = [
-  0.301, 0.176, 0.125, 0.097, 0.079, 0.067, 0.058, 0.051, 0.046,
-];
-
-/**
- * Returns `true` if the leading-digit distribution looks natural (passes).
- * Returns `false` if the distribution is suspicious (fails chi-squared at p < 0.01).
- */
-function checkBenfordsLaw(counts: number[]): boolean {
-  const leadingDigits = counts
-    .filter((c) => c > 0)
-    .map((c) => parseInt(String(c)[0], 10));
-
-  const total = leadingDigits.length;
-  if (total < 50) return true; // not enough data to judge
-
-  const observed = new Array(9).fill(0);
-  for (const d of leadingDigits) {
-    if (d >= 1 && d <= 9) observed[d - 1]++;
-  }
-
-  // Chi-squared test
-  let chiSquared = 0;
-  for (let i = 0; i < 9; i++) {
-    const expected = BENFORD_EXPECTED[i] * total;
-    chiSquared += (observed[i] - expected) ** 2 / expected;
-  }
-
-  // Critical value for 8 degrees of freedom at p = 0.01 is ~20.09
-  return chiSquared < 20.09;
-}
-
-/**
- * Returns `true` if NOT suspicious (passes).
- * Returns `false` if > 50 % of counts are multiples of 10.
- */
-function checkRoundNumbers(counts: number[]): boolean {
-  if (counts.length < 10) return true;
-  const roundCount = counts.filter((c) => c % 10 === 0).length;
-  return roundCount / counts.length <= 0.5;
 }
 
 // ---------------------------------------------------------------------------
@@ -541,14 +495,7 @@ Deno.serve(async (req: Request) => {
   // 7. Statistical fraud checks (Layer 1.5) — only if effectiveTotal >= 500
   if (effectiveTotal >= 500) {
     const allCounts = canonicalCards.map((card) => card.count);
-    const suspicionReasons: string[] = [];
-
-    if (!checkBenfordsLaw(allCounts)) {
-      suspicionReasons.push("benfords_law_violation");
-    }
-    if (!checkRoundNumbers(allCounts)) {
-      suspicionReasons.push("excessive_round_numbers");
-    }
+    const suspicionReasons = statisticalWarnings(allCounts, effectiveTotal);
 
     if (suspicionReasons.length > 0) {
       console.warn(

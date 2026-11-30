@@ -783,10 +783,10 @@ quietTest(
 // ═══════════════════════════════════════════════════════════════════════════════
 
 // Tests 15-17 exercise the fraud detection logic indirectly through the full
-// upload flow. The functions checkBenfordsLaw and checkRoundNumbers are private,
-// so we test them by verifying the handler's behavior with crafted card data.
+// upload flow, complementing direct tests of the shared statisticalWarnings
+// helper with the handler's behavior for crafted card data.
 
-// Test 15: checkBenfordsLaw returns true for small sample (<50 counts)
+// Test 15: Benford checking accepts a small sample (<50 counts)
 // With <50 cards and total < 500, fraud detection is skipped entirely.
 // We verify the upload succeeds without suspicion flags.
 quietTest(
@@ -823,7 +823,7 @@ quietTest(
   },
 );
 
-// Test 16: checkRoundNumbers returns true for small sample (<10 counts)
+// Test 16: Round-number checking accepts a small sample (<10 counts)
 // Similar to above — small sample passes without suspicion.
 quietTest(
   "v2-upload-community-data — small sample (<10 cards) passes round numbers check",
@@ -860,7 +860,7 @@ quietTest(
   },
 );
 
-// Test 17: checkRoundNumbers flags when >50% are round numbers
+// Test 17: Round-number checking flags when >50% are round numbers
 // We need effectiveTotal >= 500 to trigger fraud detection, so we craft
 // enough cards with round-number counts to exceed the threshold.
 quietTest(

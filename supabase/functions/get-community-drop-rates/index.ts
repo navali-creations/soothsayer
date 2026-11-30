@@ -239,8 +239,11 @@ Deno.serve(async (req: Request) => {
     card_observed_total: number | string;
     contributors: number | string;
     verified_observed_total: number | string;
+    manual_observed_total: number | string;
     verified_card_observed_total: number | string;
+    manual_card_observed_total: number | string;
     verified_contributors: number | string;
+    manual_contributors: number | string;
     excluded_suspicious_upload_count: number | string;
     excluded_suspicious_observed_total: number | string;
     unresolved_card_row_count: number | string;
@@ -253,11 +256,15 @@ Deno.serve(async (req: Request) => {
     count: number | string;
     contributors: number | string;
     verified_count: number | string;
+    manual_count: number | string;
     verified_contributors: number | string;
+    manual_contributors: number | string;
     community_estimated_weight: number | string | null;
     community_estimated_chance: number | string | null;
     verified_community_estimated_weight: number | string | null;
+    manual_community_estimated_weight: number | string | null;
     verified_community_estimated_chance: number | string | null;
+    manual_community_estimated_chance: number | string | null;
   };
 
   type LeagueCardStats = {
@@ -265,14 +272,20 @@ Deno.serve(async (req: Request) => {
     ratio: number;
     contributors: number;
     verified_count: number;
+    manual_count: number;
     verified_ratio: number;
+    manual_ratio: number;
     verified_contributors: number;
+    manual_contributors: number;
     community_estimated_weight: number | null;
     community_estimated_chance: number | null;
     seen_vs_community_estimate: number | null;
     verified_community_estimated_weight: number | null;
+    manual_community_estimated_weight: number | null;
     verified_community_estimated_chance: number | null;
+    manual_community_estimated_chance: number | null;
     verified_seen_vs_community_estimate: number | null;
+    manual_seen_vs_community_estimate: number | null;
   };
 
   async function buildPersistedAggregateResponse(): Promise<Response | null> {
@@ -287,8 +300,11 @@ Deno.serve(async (req: Request) => {
             "card_observed_total",
             "contributors",
             "verified_observed_total",
+            "manual_observed_total",
             "verified_card_observed_total",
+            "manual_card_observed_total",
             "verified_contributors",
+            "manual_contributors",
             "excluded_suspicious_upload_count",
             "excluded_suspicious_observed_total",
             "unresolved_card_row_count",
@@ -325,11 +341,15 @@ Deno.serve(async (req: Request) => {
             "count",
             "contributors",
             "verified_count",
+            "manual_count",
             "verified_contributors",
+            "manual_contributors",
             "community_estimated_weight",
             "community_estimated_chance",
             "verified_community_estimated_weight",
+            "manual_community_estimated_weight",
             "verified_community_estimated_chance",
+            "manual_community_estimated_chance",
           ].join(", "),
         )
         .eq("aggregate_scope", aggregateScope)
@@ -373,8 +393,11 @@ Deno.serve(async (req: Request) => {
         card_observed_total: 0,
         contributors: 0,
         verified_observed_total: 0,
+        manual_observed_total: 0,
         verified_card_observed_total: 0,
+        manual_card_observed_total: 0,
         verified_contributors: 0,
+        manual_contributors: 0,
         excluded_suspicious_upload_count: 0,
         excluded_suspicious_observed_total: 0,
         unresolved_card_row_count: 0,
@@ -412,10 +435,15 @@ Deno.serve(async (req: Request) => {
           card_observed_total: toNumber(stats.card_observed_total),
           contributors: toNumber(stats.contributors),
           verified_observed_total: toNumber(stats.verified_observed_total),
+          manual_observed_total: toNumber(stats.manual_observed_total),
           verified_card_observed_total: toNumber(
             stats.verified_card_observed_total,
           ),
+          manual_card_observed_total: toNumber(
+            stats.manual_card_observed_total,
+          ),
           verified_contributors: toNumber(stats.verified_contributors),
+          manual_contributors: toNumber(stats.manual_contributors),
           excluded_suspicious_upload_count: toNumber(
             stats.excluded_suspicious_upload_count,
           ),
@@ -488,10 +516,15 @@ Deno.serve(async (req: Request) => {
       const league = responseLeagueById.get(row.league_id);
       const count = toNumber(row.count);
       const verifiedCount = toNumber(row.verified_count);
+      const manualCount = toNumber(row.manual_count);
       const ratio = ratioFromCounts(count, league?.card_observed_total ?? 0);
       const verifiedRatio = ratioFromCounts(
         verifiedCount,
         league?.verified_card_observed_total ?? 0,
+      );
+      const manualRatio = ratioFromCounts(
+        manualCount,
+        league?.manual_card_observed_total ?? 0,
       );
       const communityChance =
         row.community_estimated_chance === null
@@ -501,6 +534,10 @@ Deno.serve(async (req: Request) => {
         row.verified_community_estimated_chance === null
           ? null
           : toNumber(row.verified_community_estimated_chance);
+      const manualCommunityChance =
+        row.manual_community_estimated_chance == null
+          ? null
+          : toNumber(row.manual_community_estimated_chance);
 
       if (!cardMap.has(card.name)) {
         cardMap.set(card.name, new Map());
@@ -511,8 +548,11 @@ Deno.serve(async (req: Request) => {
         ratio,
         contributors: toNumber(row.contributors),
         verified_count: verifiedCount,
+        manual_count: manualCount,
         verified_ratio: verifiedRatio,
+        manual_ratio: manualRatio,
         verified_contributors: toNumber(row.verified_contributors),
+        manual_contributors: toNumber(row.manual_contributors),
         community_estimated_weight:
           row.community_estimated_weight === null
             ? null
@@ -527,11 +567,22 @@ Deno.serve(async (req: Request) => {
             ? null
             : toNumber(row.verified_community_estimated_weight),
         verified_community_estimated_chance: verifiedCommunityChance,
+        manual_community_estimated_weight:
+          row.manual_community_estimated_weight == null
+            ? null
+            : toNumber(row.manual_community_estimated_weight),
+        manual_community_estimated_chance: manualCommunityChance,
         verified_seen_vs_community_estimate:
           verifiedCommunityChance !== null &&
           verifiedCommunityChance > 0 &&
           verifiedCount > 0
             ? roundRatio(verifiedRatio / verifiedCommunityChance)
+            : null,
+        manual_seen_vs_community_estimate:
+          manualCommunityChance !== null &&
+          manualCommunityChance > 0 &&
+          manualCount > 0
+            ? roundRatio(manualRatio / manualCommunityChance)
             : null,
       });
     }
@@ -572,6 +623,7 @@ Deno.serve(async (req: Request) => {
     league_id: string;
     device_id: string;
     ggg_uuid: string | null;
+    upload_source: "app" | "manual";
     is_verified: boolean;
     is_suspicious: boolean;
     total_cards_uploaded: number | null;
@@ -584,7 +636,7 @@ Deno.serve(async (req: Request) => {
     const { data: uploadPage, error: uploadsError } = await supabase
       .from("community_uploads")
       .select(
-        "id, league_id, device_id, ggg_uuid, is_verified, is_suspicious, total_cards_uploaded",
+        "id, league_id, device_id, ggg_uuid, upload_source, is_verified, is_suspicious, total_cards_uploaded",
       )
       .in("league_id", leagueIds)
       .gt("upload_count", 0)
@@ -628,8 +680,11 @@ Deno.serve(async (req: Request) => {
           card_observed_total: 0,
           contributors: 0,
           verified_observed_total: 0,
+          manual_observed_total: 0,
           verified_card_observed_total: 0,
+          manual_card_observed_total: 0,
           verified_contributors: 0,
+          manual_contributors: 0,
           excluded_suspicious_upload_count: 0,
           excluded_suspicious_observed_total: 0,
           unresolved_card_row_count: 0,
@@ -651,8 +706,11 @@ Deno.serve(async (req: Request) => {
     card_observed_total: number;
     contributors: Set<string>;
     verified_observed_total: number;
+    manual_observed_total: number;
     verified_card_observed_total: number;
+    manual_card_observed_total: number;
     verified_contributors: Set<string>;
+    manual_contributors: Set<string>;
     excluded_suspicious_upload_count: number;
     excluded_suspicious_observed_total: number;
     unresolved_card_row_count: number;
@@ -670,8 +728,11 @@ Deno.serve(async (req: Request) => {
         card_observed_total: 0,
         contributors: new Set(),
         verified_observed_total: 0,
+        manual_observed_total: 0,
         verified_card_observed_total: 0,
+        manual_card_observed_total: 0,
         verified_contributors: new Set(),
+        manual_contributors: new Set(),
         excluded_suspicious_upload_count: 0,
         excluded_suspicious_observed_total: 0,
         unresolved_card_row_count: 0,
@@ -703,6 +764,12 @@ Deno.serve(async (req: Request) => {
         stats.verified_contributors.add(upload.ggg_uuid);
       }
     }
+    if (upload.upload_source === "manual") {
+      stats.manual_observed_total += totalCardsUploaded;
+      if (upload.device_id) {
+        stats.manual_contributors.add(upload.device_id);
+      }
+    }
   }
 
   if (includedUploads.length === 0) {
@@ -723,8 +790,11 @@ Deno.serve(async (req: Request) => {
             card_observed_total: stats.card_observed_total,
             contributors: stats.contributors.size,
             verified_observed_total: stats.verified_observed_total,
+            manual_observed_total: stats.manual_observed_total,
             verified_card_observed_total: stats.verified_card_observed_total,
+            manual_card_observed_total: stats.manual_card_observed_total,
             verified_contributors: stats.verified_contributors.size,
+            manual_contributors: stats.manual_contributors.size,
             excluded_suspicious_upload_count:
               stats.excluded_suspicious_upload_count,
             excluded_suspicious_observed_total:
@@ -751,7 +821,9 @@ Deno.serve(async (req: Request) => {
     row_count: number;
     contributors: Set<string>;
     verified_count: number;
+    manual_count: number;
     verified_contributors: Set<string>;
+    manual_contributors: Set<string>;
   };
 
   const rawAggMap = new Map<string, Map<string, LeagueAgg>>();
@@ -809,6 +881,9 @@ Deno.serve(async (req: Request) => {
         if (upload.is_verified) {
           leagueStats.verified_card_observed_total += row.count;
         }
+        if (upload.upload_source === "manual") {
+          leagueStats.manual_card_observed_total += row.count;
+        }
 
         if (!rawAggMap.has(row.card_id)) {
           rawAggMap.set(row.card_id, new Map());
@@ -820,7 +895,9 @@ Deno.serve(async (req: Request) => {
             row_count: 0,
             contributors: new Set(),
             verified_count: 0,
+            manual_count: 0,
             verified_contributors: new Set(),
+            manual_contributors: new Set(),
           });
         }
 
@@ -832,6 +909,12 @@ Deno.serve(async (req: Request) => {
           agg.verified_count += row.count;
           if (upload.ggg_uuid) {
             agg.verified_contributors.add(upload.ggg_uuid);
+          }
+        }
+        if (upload.upload_source === "manual") {
+          agg.manual_count += row.count;
+          if (upload.device_id) {
+            agg.manual_contributors.add(upload.device_id);
           }
         }
       }
@@ -857,8 +940,11 @@ Deno.serve(async (req: Request) => {
             card_observed_total: stats.card_observed_total,
             contributors: stats.contributors.size,
             verified_observed_total: stats.verified_observed_total,
+            manual_observed_total: stats.manual_observed_total,
             verified_card_observed_total: stats.verified_card_observed_total,
+            manual_card_observed_total: stats.manual_card_observed_total,
             verified_contributors: stats.verified_contributors.size,
+            manual_contributors: stats.manual_contributors.size,
             excluded_suspicious_upload_count:
               stats.excluded_suspicious_upload_count,
             excluded_suspicious_observed_total:
@@ -951,8 +1037,11 @@ Deno.serve(async (req: Request) => {
         card_observed_total: stats.card_observed_total,
         contributors: stats.contributors.size,
         verified_observed_total: stats.verified_observed_total,
+        manual_observed_total: stats.manual_observed_total,
         verified_card_observed_total: stats.verified_card_observed_total,
+        manual_card_observed_total: stats.manual_card_observed_total,
         verified_contributors: stats.verified_contributors.size,
+        manual_contributors: stats.manual_contributors.size,
         excluded_suspicious_upload_count:
           stats.excluded_suspicious_upload_count,
         excluded_suspicious_observed_total:
@@ -971,7 +1060,9 @@ Deno.serve(async (req: Request) => {
     weight: number | null;
     chance: number | null;
     verified_weight: number | null;
+    manual_weight: number | null;
     verified_chance: number | null;
+    manual_chance: number | null;
   };
 
   const communityEstimates = new Map<string, Map<string, CommunityEstimate>>();
@@ -982,9 +1073,11 @@ Deno.serve(async (req: Request) => {
     const anchorAgg = anchorLeagueMap?.get(leagueId);
     const scale = communityWeightScale(anchorAgg?.total_count ?? 0);
     const verifiedScale = communityWeightScale(anchorAgg?.verified_count ?? 0);
+    const manualScale = communityWeightScale(anchorAgg?.manual_count ?? 0);
     const leagueEstimates = new Map<string, CommunityEstimate>();
     let weightTotal = 0;
     let verifiedWeightTotal = 0;
+    let manualWeightTotal = 0;
 
     for (const [cardName, leagueMap] of aggMap) {
       const agg = leagueMap.get(leagueId);
@@ -995,6 +1088,10 @@ Deno.serve(async (req: Request) => {
         agg.verified_count,
         verifiedScale,
       );
+      const manualWeight = estimateCommunityWeight(
+        agg.manual_count,
+        manualScale,
+      );
 
       if (weight !== null) {
         weightTotal += weight;
@@ -1003,12 +1100,17 @@ Deno.serve(async (req: Request) => {
       if (verifiedWeight !== null) {
         verifiedWeightTotal += verifiedWeight;
       }
+      if (manualWeight !== null) {
+        manualWeightTotal += manualWeight;
+      }
 
       leagueEstimates.set(cardName, {
         weight,
         chance: null,
         verified_weight: verifiedWeight,
+        manual_weight: manualWeight,
         verified_chance: null,
+        manual_chance: null,
       });
     }
 
@@ -1020,6 +1122,10 @@ Deno.serve(async (req: Request) => {
       estimate.verified_chance =
         estimate.verified_weight !== null && verifiedWeightTotal > 0
           ? roundRatio(estimate.verified_weight / verifiedWeightTotal)
+          : null;
+      estimate.manual_chance =
+        estimate.manual_weight !== null && manualWeightTotal > 0
+          ? roundRatio(estimate.manual_weight / manualWeightTotal)
           : null;
     }
 
@@ -1037,24 +1143,33 @@ Deno.serve(async (req: Request) => {
       const stats = getLeagueUploadStats(leagueId);
       const totalDropsInLeague = stats.card_observed_total;
       const verifiedDropsInLeague = stats.verified_card_observed_total;
+      const manualDropsInLeague = stats.manual_card_observed_total;
       const ratio = ratioFromCounts(agg.total_count, totalDropsInLeague);
       const verifiedRatio = ratioFromCounts(
         agg.verified_count,
         verifiedDropsInLeague,
+      );
+      const manualRatio = ratioFromCounts(
+        agg.manual_count,
+        manualDropsInLeague,
       );
       const communityEstimate =
         communityEstimates.get(leagueId)?.get(cardName) ?? null;
       const communityChance = communityEstimate?.chance ?? null;
       const verifiedCommunityChance =
         communityEstimate?.verified_chance ?? null;
+      const manualCommunityChance = communityEstimate?.manual_chance ?? null;
 
       leaguesObj[leagueId] = {
         count: agg.total_count,
         ratio,
         contributors: agg.contributors.size,
         verified_count: agg.verified_count,
+        manual_count: agg.manual_count,
         verified_ratio: verifiedRatio,
+        manual_ratio: manualRatio,
         verified_contributors: agg.verified_contributors.size,
+        manual_contributors: agg.manual_contributors.size,
         community_estimated_weight: communityEstimate?.weight ?? null,
         community_estimated_chance: communityChance,
         seen_vs_community_estimate:
@@ -1064,11 +1179,20 @@ Deno.serve(async (req: Request) => {
         verified_community_estimated_weight:
           communityEstimate?.verified_weight ?? null,
         verified_community_estimated_chance: verifiedCommunityChance,
+        manual_community_estimated_weight:
+          communityEstimate?.manual_weight ?? null,
+        manual_community_estimated_chance: manualCommunityChance,
         verified_seen_vs_community_estimate:
           verifiedCommunityChance !== null &&
           verifiedCommunityChance > 0 &&
           agg.verified_count > 0
             ? roundRatio(verifiedRatio / verifiedCommunityChance)
+            : null,
+        manual_seen_vs_community_estimate:
+          manualCommunityChance !== null &&
+          manualCommunityChance > 0 &&
+          agg.manual_count > 0
+            ? roundRatio(manualRatio / manualCommunityChance)
             : null,
       };
     }
