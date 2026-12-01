@@ -1,5 +1,33 @@
 # soothsayer
 
+## 1.3.0
+
+### Minor Changes
+
+- [`5aa6dca`](https://github.com/navali-creations/soothsayer/commit/5aa6dca15bf3cc09cc4834fee452bc0a2b50df9e) Thanks [@sbsrnt](https://github.com/sbsrnt)!
+
+  **Added:** **Community Drop Rates** can now include manually submitted card counts from players who track their openings outside Soothsayer.
+
+  Manual submissions contribute to **All** and a separate **Manual upload** breakdown without being marked **Verified**.
+
+- [`9c39ba8`](https://github.com/navali-creations/soothsayer/commit/9c39ba8c901a53721a69b1abb10050136a23b9c3) Thanks [@sbsrnt](https://github.com/sbsrnt)!
+
+  **Added:** Remember hidden card prices across sessions.
+
+  Use the new icon beside the eye button on hidden cards in **Current Session** or completed **Sessions**. It turns orange when enabled, and your choices are remembered separately for Path of Exile 1 and 2, including after restarting Soothsayer.
+
+  - **Totals and tracking:** remembered cards are excluded from future session totals and profit, while card drops and opening counts stay recorded.
+  - **Change your choice:** turn the icon off to stop remembering the exclusion while keeping the card hidden in the viewed session. Showing the card with the regular eye also clears its remembered exclusion.
+  - **Compact controls:** the extra column appears only when the table contains hidden cards, with a matching header icon and tooltip.
+
+### Patch Changes
+
+- [`145ea7b`](https://github.com/navali-creations/soothsayer/commit/145ea7b8ee90c52d2201a4a1c4f67c9a7b147ffd) Thanks [@sbsrnt](https://github.com/sbsrnt)!
+
+  **Fixed:** Background updates no longer bring Soothsayer to the foreground and interrupt gameplay on Windows.
+
+  Downloaded updates remain available through the update indicator, ready to install when you choose.
+
 ## 1.2.1
 
 ### Patch Changes
