@@ -36,7 +36,7 @@ import {
   waitForHydration,
   waitForRoute,
 } from "../helpers/navigation";
-import { seedLeagueCache } from "../helpers/seed-db";
+import { dbExec, seedLeagueCache } from "../helpers/seed-db";
 
 // ─── Helpers ──────────────────────────────────────────────────────────────────
 
@@ -146,6 +146,13 @@ test.describe("Setup Wizard", () => {
         { timeout: 30_000, intervals: [200, 500, 1_000] },
       )
       .toBe(true);
+    // Workers retain settings and consent from previously scheduled files.
+    // Restore the fresh-install defaults this wizard flow asserts.
+    await dbExec(page, "DELETE FROM app_metadata WHERE key IN (?, ?)", [
+      "community_uploads_consent_v1",
+      "community_drop_context_consent_v1",
+    ]);
+    await setSetting(page, "communityUploadsEnabled", false);
     await resetSetup(page);
     await page.reload();
     await page.waitForLoadState("domcontentloaded");

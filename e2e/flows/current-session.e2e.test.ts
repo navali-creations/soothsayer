@@ -45,6 +45,7 @@ import {
 } from "../helpers/overlay";
 import {
   injectCardDrops,
+  resetLeagueToFixture,
   seedLeagueCache,
   seedSessionPrerequisites,
 } from "../helpers/seed-db";
@@ -441,7 +442,10 @@ test.describe("Current Session", () => {
 
   test.describe("Live Session with Card Drops", () => {
     /** Seed DB prerequisites and start a session. Returns the session ID. */
-    async function startTestSession(page: Page): Promise<string> {
+    async function startTestSession(
+      page: Page,
+      { throughUi = false } = {},
+    ): Promise<string> {
       await seedSessionPrerequisites(page);
       await seedLeagueCache(page, {
         game: "poe1",
@@ -449,15 +453,32 @@ test.describe("Current Session", () => {
         name: "Standard",
       });
 
-      const result = await callElectronAPI<{
-        success: boolean;
-        error?: string;
-      }>(page, "session", "start", "poe1", "Standard");
+      if (throughUi) {
+        await resetLeagueToFixture(page);
+        await navigateTo(page, "/");
+        await page
+          .getByRole("button", { name: "Start Session", exact: true })
+          .click();
+        await waitForSessionState(page, true);
+        // The snapshot-derived placeholder appears only after the renderer
+        // has initialized its session, ready to apply real card-drop deltas.
+        await expect(
+          page.getByRole("textbox", {
+            name: "Override Deck Price",
+            exact: true,
+          }),
+        ).toHaveAttribute("placeholder", /\d/);
+      } else {
+        const result = await callElectronAPI<{
+          success: boolean;
+          error?: string;
+        }>(page, "session", "start", "poe1", "Standard");
 
-      expect(
-        result.success,
-        `session.start should succeed, got: ${result.error ?? "none"}`,
-      ).toBe(true);
+        expect(
+          result.success,
+          `session.start should succeed, got: ${result.error ?? "none"}`,
+        ).toBe(true);
+      }
 
       const info = await callElectronAPI<{
         league: string;
@@ -594,7 +615,7 @@ test.describe("Current Session", () => {
       try {
         await writeFile(logPath, "", "utf8");
         await setSetting(page, "poe1ClientTxtPath", logPath);
-        const sessionId = await startTestSession(page);
+        const sessionId = await startTestSession(page, { throughUi: true });
         cleanupSessionId = sessionId;
         await openCard();
         await verifyCardsInTable(page, [cardName]);
@@ -628,7 +649,8 @@ test.describe("Current Session", () => {
         ).toHaveAttribute("aria-pressed", "true");
 
         await stopTestSession(page);
-        const nextId = await startTestSession(page);
+        const nextId = await startTestSession(page, { throughUi: true });
+        cleanupSessionId = nextId;
         await openCard();
         await expect(
           row.getByRole("button", { name: "Click to include in totals" }),
@@ -656,8 +678,7 @@ test.describe("Current Session", () => {
         await expect(
           row.getByRole("button", { name: rememberedLabel }),
         ).toHaveAttribute("aria-pressed", "false");
-        await startTestSession(page);
-        await navigateTo(page, "/");
+        cleanupSessionId = await startTestSession(page, { throughUi: true });
         await openCard();
         await expect(
           row.getByRole("button", { name: "Click to exclude from totals" }),
@@ -1001,7 +1022,9 @@ test.describe("Current Session", () => {
       const doctorRow = page
         .locator("table tbody tr")
         .filter({ hasText: "The Doctor" });
-      const priceVisibility = doctorRow.getByRole("button");
+      const priceVisibility = doctorRow.getByRole("button", {
+        name: /^Click to (exclude from|include in) totals$/,
+      });
       await expect(priceVisibility).toHaveAccessibleName(
         "Click to exclude from totals",
       );
