@@ -47,6 +47,7 @@ export interface DivinationCardMetadata {
 export interface CardEntry {
   name: string;
   count: number;
+  hideIndefinitely?: boolean;
   ratio?: number; // Percentage of total cards (optional, calculated at display time)
   processedIds?: string[];
   price?: CardPriceInfo;
@@ -180,6 +181,8 @@ export interface SessionCardDelta {
   divinationCard?: DivinationCardMetadata;
   /** Whether the card price is hidden. */
   hidePrice?: boolean;
+  /** Whether future sessions should also exclude this card's price. */
+  hideIndefinitely?: boolean;
 }
 
 export interface DetailedDivinationCardStats {

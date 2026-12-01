@@ -33,8 +33,12 @@ const SessionPriceVisibilityButton = ({
       ? "Click to include in totals"
       : "Click to exclude from totals";
   const handleToggle = () => void toggle(cardName);
-  const isLoading = useBoundStore(
-    (state) => kind === "current" && state.currentSession.isLoading,
+  const isLoading = useBoundStore((state) =>
+    kind === "current"
+      ? state.currentSession.isLoading ||
+        state.currentSession.getIsSavingCardVisibility()
+      : state.sessionDetails.isLoading ||
+        state.sessionDetails.isSavingCardVisibility,
   );
 
   return (
@@ -47,9 +51,9 @@ const SessionPriceVisibilityButton = ({
         disabled={!hasSnapshot || !hasPrice || isLoading}
       >
         {hidden ? (
-          <FiEyeOff className="text-error" />
+          <FiEyeOff className="size-4 shrink-0 text-error" />
         ) : (
-          <FiEye className="text-success" />
+          <FiEye className="size-4 shrink-0 text-success" />
         )}
       </button>
     </Tooltip>

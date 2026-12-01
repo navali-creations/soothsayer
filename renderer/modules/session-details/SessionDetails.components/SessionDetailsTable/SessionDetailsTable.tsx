@@ -1,12 +1,15 @@
 import { createColumnHelper } from "@tanstack/react-table";
+import clsx from "clsx";
 import { useMemo } from "react";
 
 import { Table } from "~/renderer/components";
 import SessionCardName from "~/renderer/components/Table/cells/SessionCardName/SessionCardName";
 import SessionCountValue from "~/renderer/components/Table/cells/SessionCountValue/SessionCountValue";
+import SessionHideIndefinitelyButton from "~/renderer/components/Table/cells/SessionHideIndefinitelyButton/SessionHideIndefinitelyButton";
 import SessionPriceValue from "~/renderer/components/Table/cells/SessionPriceValue/SessionPriceValue";
 import SessionPriceVisibilityButton from "~/renderer/components/Table/cells/SessionPriceVisibilityButton/SessionPriceVisibilityButton";
 import SessionRatioValue from "~/renderer/components/Table/cells/SessionRatioValue/SessionRatioValue";
+import SessionHideIndefinitelyHeader from "~/renderer/components/Table/SessionHideIndefinitelyHeader/SessionHideIndefinitelyHeader";
 import SessionPriceVisibilityHeader from "~/renderer/components/Table/SessionPriceVisibilityHeader/SessionPriceVisibilityHeader";
 import type { AppTableFeatures } from "~/renderer/components/Table/Table.utils";
 import Tooltip from "~/renderer/components/Tooltip/Tooltip";
@@ -17,8 +20,9 @@ import type { CardEntry } from "../../SessionDetails.types";
 const columnHelper = createColumnHelper<AppTableFeatures, CardEntry>();
 
 const SessionDetailsTable = () => {
-  const { getCardData } = useSessionDetails();
+  const { getCardData, cardVisibilityError } = useSessionDetails();
   const cardData = getCardData();
+  const hasHiddenCards = cardData.some((card) => card.hidePrice);
   const columns = useMemo(
     () => [
       columnHelper.display({
@@ -33,6 +37,26 @@ const SessionDetailsTable = () => {
           />
         ),
       }),
+      ...(hasHiddenCards
+        ? [
+            columnHelper.display({
+              id: "hideIndefinitely",
+              size: 32,
+              minSize: 32,
+              maxSize: 32,
+              header: () => <SessionHideIndefinitelyHeader />,
+              enableSorting: false,
+              cell: ({ row }) => (
+                <SessionHideIndefinitelyButton
+                  kind="details"
+                  cardName={row.original.name}
+                  hidden={row.original.hidePrice ?? false}
+                  hideIndefinitely={row.original.hideIndefinitely ?? false}
+                />
+              ),
+            }),
+          ]
+        : []),
       columnHelper.accessor("name", {
         header: "Card Name",
         cell: ({ row }) => (
@@ -89,7 +113,7 @@ const SessionDetailsTable = () => {
         ),
       }),
     ],
-    [],
+    [hasHiddenCards],
   );
 
   if (cardData.length === 0) {
@@ -114,10 +138,18 @@ const SessionDetailsTable = () => {
           </p>
         </div>
 
+        {cardVisibilityError && (
+          <p role="alert" className="text-error text-sm">
+            {cardVisibilityError}
+          </p>
+        )}
         <div className="mt-3">
           <Table
             data={cardData}
             columns={columns}
+            className={clsx({
+              "[&_:is(th,td):nth-child(2)]:px-1": hasHiddenCards,
+            })}
             enableSorting={true}
             enablePagination={true}
             pageSize={20}

@@ -7,5 +7,6 @@ export type CardEntry = {
   chaosValue: number;
   totalValue: number;
   hidePrice?: boolean;
+  hideIndefinitely?: boolean;
   divinationCard?: DivinationCardMetadata;
 };

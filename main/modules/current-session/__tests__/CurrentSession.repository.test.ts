@@ -18,6 +18,91 @@ describe("CurrentSessionRepository", () => {
     CurrentSessionRepository,
   );
 
+  describe("indefinite card visibility", () => {
+    it("rejects a missing card before deleting its preference", async () => {
+      const repository = getRepository();
+      const { db, kysely } = getTestDb();
+      const leagueId = await seedLeague(kysely);
+      await seedSession(kysely, { id: "empty-session", leagueId });
+      await repository.setCardHiddenIndefinitely("poe1", "The Doctor", true);
+      expect(() =>
+        repository.updateCardPriceVisibility(
+          db,
+          "empty-session",
+          "The Doctor",
+          false,
+          "poe1",
+        ),
+      ).toThrow("Card not found in session");
+      expect(repository.getIndefinitelyHiddenCards(db, "poe1")).toEqual(
+        new Set(["The Doctor"]),
+      );
+      expect(db.inTransaction).toBe(false);
+    });
+    it("defaults to visible and persists independent game preferences", async () => {
+      const repository = getRepository();
+      const { db, kysely } = getTestDb();
+      expect(repository.getIndefinitelyHiddenCards(db, "poe1").size).toBe(0);
+      await repository.setCardHiddenIndefinitely("poe1", "The Doctor", true);
+      await repository.setCardHiddenIndefinitely("poe2", "The Nurse", true);
+      expect(
+        new CurrentSessionRepository(kysely).getIndefinitelyHiddenCards(
+          db,
+          "poe1",
+        ),
+      ).toEqual(new Set(["The Doctor"]));
+      expect(repository.getIndefinitelyHiddenCards(db, "poe2")).toEqual(
+        new Set(["The Nurse"]),
+      );
+      await repository.setCardHiddenIndefinitely("poe1", "The Doctor", false);
+      expect(repository.getIndefinitelyHiddenCards(db, "poe1").size).toBe(0);
+      expect(repository.getIndefinitelyHiddenCards(db, "poe2")).toEqual(
+        new Set(["The Nurse"]),
+      );
+    });
+
+    it("atomically clears the preference when showing a live card", async () => {
+      const repository = getRepository();
+      const { db, kysely } = getTestDb();
+      const leagueId = await seedLeague(kysely);
+      await seedSession(kysely, { id: "visibility-session", leagueId });
+      await seedSessionCards(kysely, "visibility-session", [
+        { cardName: "The Doctor", count: 1, hidePrice: true },
+      ]);
+      await repository.setCardHiddenIndefinitely("poe1", "The Doctor", true);
+      db.exec(
+        "CREATE TRIGGER fail_preference_delete BEFORE DELETE ON card_price_preferences BEGIN SELECT RAISE(ABORT, 'save failed'); END",
+      );
+      expect(() =>
+        repository.updateCardPriceVisibility(
+          db,
+          "visibility-session",
+          "The Doctor",
+          false,
+          "poe1",
+        ),
+      ).toThrow("save failed");
+      expect(
+        (await repository.getSessionCards("visibility-session"))[0].hidePrice,
+      ).toBe(true);
+      expect(repository.getIndefinitelyHiddenCards(db, "poe1")).toEqual(
+        new Set(["The Doctor"]),
+      );
+      db.exec("DROP TRIGGER fail_preference_delete");
+      repository.updateCardPriceVisibility(
+        db,
+        "visibility-session",
+        "The Doctor",
+        false,
+        "poe1",
+      );
+      expect(
+        (await repository.getSessionCards("visibility-session"))[0].hidePrice,
+      ).toBe(false);
+      expect(repository.getIndefinitelyHiddenCards(db, "poe1").size).toBe(0);
+    });
+  });
+
   describe("Stacked Deck price override", () => {
     it("stores nullable per-game preferences and independent session prices", () => {
       const repository = getRepository();
@@ -969,6 +1054,7 @@ describe("CurrentSessionRepository", () => {
       ]);
 
       await getRepository().updateCardPriceVisibility(
+        getTestDb().db,
         "session-vis",
         "The Doctor",
         true,
@@ -989,6 +1075,7 @@ describe("CurrentSessionRepository", () => {
       ]);
 
       await getRepository().updateCardPriceVisibility(
+        getTestDb().db,
         "session-vis-toggle",
         "The Doctor",
         false,
@@ -1010,6 +1097,7 @@ describe("CurrentSessionRepository", () => {
       ]);
 
       await getRepository().updateCardPriceVisibility(
+        getTestDb().db,
         "session-vis-targeted",
         "The Doctor",
         true,

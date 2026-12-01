@@ -697,6 +697,7 @@ class SessionsService {
     for (const card of cards) {
       const cardEntry: any = {
         count: card.count,
+        hideIndefinitely: card.hideIndefinitely ?? false,
         processedIds: [],
       };
 

@@ -126,6 +126,12 @@ export interface DivinationCardsTable {
   updated_at: ColumnType<string, string | undefined, string | undefined>;
 }
 
+export interface CardPricePreferencesTable {
+  game: "poe1" | "poe2";
+  card_name: string;
+  hide_indefinitely: ColumnType<number, number | undefined, number>;
+}
+
 export interface DivinationCardAvailabilityTable {
   game: "poe1" | "poe2";
   league: string;
@@ -437,6 +443,7 @@ export interface Database {
   processed_ids: ProcessedIdsTable;
   cards: CardsTable;
   divination_cards: DivinationCardsTable;
+  card_price_preferences: CardPricePreferencesTable;
   divination_card_rarities: DivinationCardRaritiesTable;
   divination_card_availability: DivinationCardAvailabilityTable;
   poe_leagues_cache: PoeLeaguesCacheTable;

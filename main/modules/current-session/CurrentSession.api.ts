@@ -184,6 +184,20 @@ export const CurrentSessionAPI = {
   },
 
   // Update card price visibility
+  setCardHiddenIndefinitely: (
+    game: "poe1" | "poe2",
+    cardName: string,
+    hidden: boolean,
+    sessionId: string = "current",
+  ): Promise<{ success: boolean; error?: string }> =>
+    ipcRenderer.invoke(
+      CurrentSessionChannel.SetCardHiddenIndefinitely,
+      game,
+      cardName,
+      hidden,
+      sessionId,
+    ),
+
   updateCardPriceVisibility: (
     game: "poe1" | "poe2",
     sessionId: string,

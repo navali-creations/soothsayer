@@ -175,6 +175,7 @@ export function createElectronMock() {
       onPricingUpdated: mockListener(),
       getTimeline: vi.fn().mockResolvedValue(null),
       updateCardPriceVisibility: vi.fn().mockResolvedValue({ success: true }),
+      setCardHiddenIndefinitely: vi.fn().mockResolvedValue({ success: true }),
       getCardPriceThreshold: vi.fn().mockResolvedValue(0),
       getStackedDeckPriceOverride: vi.fn().mockResolvedValue(null),
       setStackedDeckPriceOverride: vi.fn().mockResolvedValue({ success: true }),

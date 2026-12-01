@@ -47,6 +47,7 @@ export interface SessionCardDetailsDTO {
   cardName: string;
   count: number;
   hidePrice: boolean;
+  hideIndefinitely?: boolean;
   divinationCard?: {
     id: string;
     stackSize?: number | null;

@@ -261,6 +261,11 @@ export class SessionsRepository {
       .selectFrom("session_cards as sc")
       .leftJoin("sessions as s", "sc.session_id", "s.id")
       .leftJoin("leagues as l", "s.league_id", "l.id")
+      .leftJoin("card_price_preferences as cpp", (join) =>
+        join
+          .onRef("cpp.game", "=", "s.game")
+          .onRef("cpp.card_name", "=", "sc.card_name"),
+      )
       .leftJoin("divination_cards as dc", (join) =>
         join
           .onRef("dc.name", "=", "sc.card_name")
@@ -276,6 +281,7 @@ export class SessionsRepository {
         "sc.card_name as cardName",
         "sc.count",
         "sc.hide_price as hidePrice",
+        "cpp.hide_indefinitely as hideIndefinitely",
         // Divination card metadata
         "dc.id as divinationCardId",
         "dc.stack_size as stackSize",
@@ -292,6 +298,7 @@ export class SessionsRepository {
       cardName: row.cardName,
       count: row.count,
       hidePrice: row.hidePrice === 1,
+      hideIndefinitely: row.hideIndefinitely === 1,
       divinationCard: row.divinationCardId
         ? {
             id: row.divinationCardId,

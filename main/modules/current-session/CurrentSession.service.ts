@@ -151,6 +151,7 @@ class CurrentSessionService {
   private poe2HidePriceFlags: Map<string, boolean> = new Map();
 
   private cardPriceThresholds = new Map<GameType, number>();
+  private indefinitelyHiddenCards = new Map<GameType, Set<string>>();
   private stackedDeckPriceOverrides = new Map<GameType, number | null>();
   private automaticallyHiddenCards: Record<GameType, Set<string>> = {
     poe1: new Set(),
@@ -503,17 +504,56 @@ class CurrentSessionService {
       }
     });
 
+    ipcMain.handle(
+      CurrentSessionChannel.SetCardHiddenIndefinitely,
+      async (
+        event,
+        game: GameType,
+        cardName: string,
+        hidden: boolean,
+        sessionId: string = "current",
+      ) => {
+        const channel = CurrentSessionChannel.SetCardHiddenIndefinitely;
+        try {
+          assertTrustedSender(event, channel);
+          assertGameType(game, channel);
+          assertCardName(cardName, channel);
+          assertBoolean(hidden, "hidden", channel);
+          assertSessionId(sessionId, channel);
+          await this.setCardHiddenIndefinitely(
+            game,
+            cardName,
+            hidden,
+            sessionId,
+          );
+          return { success: true };
+        } catch (error) {
+          if (error instanceof IpcValidationError)
+            return handleValidationError(error, channel);
+          console.error(
+            "[CurrentSession] Failed to save card visibility:",
+            error,
+          );
+          return { success: false, error: "Unable to save card visibility" };
+        }
+      },
+    );
+
     // Update card price visibility
     ipcMain.handle(
       CurrentSessionChannel.UpdateCardPriceVisibility,
       async (
-        _event,
+        event,
         game: GameType,
         sessionId: string,
         cardName: string,
         hidePrice: boolean,
       ) => {
         try {
+          assertTrustedSender(
+            event,
+            CurrentSessionChannel.UpdateCardPriceVisibility,
+          );
           assertGameType(game, CurrentSessionChannel.UpdateCardPriceVisibility);
           assertSessionId(
             sessionId,
@@ -540,10 +580,11 @@ class CurrentSessionService {
             console.warn(`[Security] ${error.message}`);
             return { success: false, error: `Invalid input: ${error.detail}` };
           }
-          return {
-            success: false,
-            error: error instanceof Error ? error.message : "Unknown error",
-          };
+          console.error(
+            "[CurrentSession] Failed to update card visibility:",
+            error,
+          );
+          return { success: false, error: "Unable to save card visibility" };
         }
       },
     );
@@ -1104,9 +1145,12 @@ class CurrentSessionService {
 
     const hidePriceFlags =
       game === "poe1" ? this.poe1HidePriceFlags : this.poe2HidePriceFlags;
+    const hideIndefinitely =
+      this.getIndefinitelyHiddenCards(game).has(cardName);
     const hideNewCard =
       !hidePriceFlags.has(cardName) &&
-      (chaosValue ?? 0) < this.getCardPriceThreshold(game);
+      (hideIndefinitely ||
+        (chaosValue ?? 0) < this.getCardPriceThreshold(game));
 
     // Perform all hot-path DB writes in a single synchronous better-sqlite3
     // transaction. This replaces the sequential awaits of incrementCardCount(),
@@ -1137,7 +1181,7 @@ class CurrentSessionService {
 
     if (hideNewCard) {
       hidePriceFlags.set(cardName, true);
-      this.automaticallyHiddenCards[game].add(cardName);
+      if (!hideIndefinitely) this.automaticallyHiddenCards[game].add(cardName);
     }
 
     // Ensure rarity map has this card before appending to timeline cache
@@ -1328,6 +1372,9 @@ class CurrentSessionService {
       const cardEntry: CardEntry = {
         name: card.cardName,
         count: card.count,
+        hideIndefinitely: this.getIndefinitelyHiddenCards(game).has(
+          card.cardName,
+        ),
         processedIds: [], // Not tracking individual IDs per card anymore
         divinationCard: card.divinationCard
           ? {
@@ -1525,6 +1572,50 @@ class CurrentSessionService {
     return threshold;
   }
 
+  private getIndefinitelyHiddenCards(game: GameType): Set<string> {
+    let cards = this.indefinitelyHiddenCards.get(game);
+    if (!cards) {
+      cards = this.repository.getIndefinitelyHiddenCards(this.rawDb, game);
+      this.indefinitelyHiddenCards.set(game, cards);
+    }
+    return cards;
+  }
+
+  public async setCardHiddenIndefinitely(
+    game: GameType,
+    cardName: string,
+    hidden: boolean,
+    sessionId: string = "current",
+  ): Promise<void> {
+    if (this.stopSessionPromises.has(game)) {
+      throw new Error("The session is stopping");
+    }
+    return this.runSessionMutation(game, async () => {
+      const activeSession =
+        game === "poe1" ? this.poe1ActiveSession : this.poe2ActiveSession;
+      const actualSessionId =
+        sessionId === "current" ? activeSession?.sessionId : sessionId;
+      if (!actualSessionId) throw new Error("No active session");
+      if (sessionId !== "current") {
+        const session = await this.repository.getSessionById(actualSessionId);
+        if (!session || session.game !== game)
+          throw new Error("Invalid session");
+      }
+      const card = this.repository
+        .getSessionPricingCards(this.rawDb, actualSessionId)
+        .find((entry) => entry.cardName === cardName);
+      if (card?.hidePrice !== 1) {
+        throw new Error("Only hidden cards can be hidden indefinitely");
+      }
+      const cards = this.getIndefinitelyHiddenCards(game);
+      await this.repository.setCardHiddenIndefinitely(game, cardName, hidden);
+      if (hidden) cards.add(cardName);
+      else cards.delete(cardName);
+      this.automaticallyHiddenCards[game].delete(cardName);
+      if (activeSession) await this.emitSessionDataUpdate(game);
+    });
+  }
+
   public getStackedDeckPriceOverride(game: GameType): number | null {
     if (!this.stackedDeckPriceOverrides.has(game)) {
       this.stackedDeckPriceOverrides.set(
@@ -1700,14 +1791,31 @@ class CurrentSessionService {
         throw new Error("No active session");
       }
       actualSessionId = activeSession.sessionId;
+    } else {
+      const session = await this.repository.getSessionById(actualSessionId);
+      if (!session || session.game !== game) throw new Error("Invalid session");
     }
 
-    // Update via repository
-    await this.repository.updateCardPriceVisibility(
-      actualSessionId,
-      cardName,
-      hidePrice,
-    );
+    // Showing a card also clears its future-session rule.
+    const clearPreference =
+      !hidePrice && this.getIndefinitelyHiddenCards(game).has(cardName);
+    if (clearPreference) {
+      this.repository.updateCardPriceVisibility(
+        this.rawDb,
+        actualSessionId,
+        cardName,
+        hidePrice,
+        game,
+      );
+      this.getIndefinitelyHiddenCards(game).delete(cardName);
+    } else {
+      this.repository.updateCardPriceVisibility(
+        this.rawDb,
+        actualSessionId,
+        cardName,
+        hidePrice,
+      );
+    }
 
     const activeSession =
       game === "poe1" ? this.poe1ActiveSession : this.poe2ActiveSession;
@@ -1716,7 +1824,7 @@ class CurrentSessionService {
     }
 
     // Update in-memory hidePrice flags cache
-    if (sessionId === "current") {
+    if (activeSession?.sessionId === actualSessionId) {
       const hidePriceFlags =
         game === "poe1" ? this.poe1HidePriceFlags : this.poe2HidePriceFlags;
       hidePriceFlags.set(cardName, hidePrice);
@@ -1730,7 +1838,10 @@ class CurrentSessionService {
     }
 
     // Emit update for active session
-    if (sessionId === "current") {
+    if (
+      activeSession &&
+      (activeSession.sessionId === actualSessionId || clearPreference)
+    ) {
       await this.emitSessionDataUpdate(game);
     }
   }
@@ -2181,6 +2292,7 @@ class CurrentSessionService {
       recentDrop,
       divinationCard: isNewCard ? divinationCard : undefined,
       hidePrice,
+      hideIndefinitely: this.getIndefinitelyHiddenCards(game).has(cardName),
     };
   }
 

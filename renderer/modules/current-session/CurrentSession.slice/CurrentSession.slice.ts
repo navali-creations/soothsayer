@@ -21,6 +21,8 @@ export interface SessionSlice {
     poe1SessionInfo: { league: string; startedAt: string } | null;
     poe2SessionInfo: { league: string; startedAt: string } | null;
     isLoading: boolean;
+    isSavingCardVisibility: Record<GameType, boolean>;
+    cardVisibilityErrors: Record<GameType, string | null>;
     cardPriceThresholds: { poe1: number; poe2: number };
     cardPriceThresholdErrors: Record<GameType, string | null>;
     stackedDeckPriceOverrides: { poe1: number | null; poe2: number | null };
@@ -32,6 +34,7 @@ export interface SessionSlice {
     startSession: () => Promise<void>;
     stopSession: () => Promise<void>;
     toggleCardPriceVisibility: (cardName: string) => Promise<void>;
+    toggleCardHiddenIndefinitely: (cardName: string) => Promise<void>;
     setCardPriceThreshold: (chaosValue: number) => Promise<void>;
     setStackedDeckPriceOverride: (chaosValue: number | null) => Promise<void>;
 
@@ -40,6 +43,8 @@ export interface SessionSlice {
     getSessionInfo: () => { league: string; startedAt: string } | null;
     getIsCurrentSessionActive: () => boolean;
     getChaosToDivineRatio: () => number;
+    getIsSavingCardVisibility: () => boolean;
+    getCardVisibilityError: () => string | null;
   };
 }
 
@@ -49,6 +54,43 @@ export const createSessionSlice: StateCreator<
   [],
   SessionSlice
 > = (set, get) => {
+  const visibilitySaveVersions: Record<GameType, number> = { poe1: 0, poe2: 0 };
+  const saveCardVisibility = async (
+    game: GameType,
+    save: () => Promise<{ success: boolean }>,
+  ) => {
+    if (get().currentSession.isSavingCardVisibility[game]) return;
+    const version = ++visibilitySaveVersions[game];
+    const getGameSession = () =>
+      game === "poe1"
+        ? get().currentSession.poe1Session
+        : get().currentSession.poe2Session;
+    const sessionId = getGameSession()?.id;
+    set(({ currentSession }) => {
+      currentSession.isSavingCardVisibility[game] = true;
+      currentSession.cardVisibilityErrors[game] = null;
+    });
+    try {
+      const result = await save();
+      if (!result.success) throw new Error("Save failed");
+    } catch {
+      if (
+        version !== visibilitySaveVersions[game] ||
+        getGameSession()?.id !== sessionId
+      )
+        return;
+      set(({ currentSession }) => {
+        currentSession.cardVisibilityErrors[game] =
+          "Unable to save card visibility. Please try again.";
+      });
+    } finally {
+      if (version === visibilitySaveVersions[game]) {
+        set(({ currentSession }) => {
+          currentSession.isSavingCardVisibility[game] = false;
+        });
+      }
+    }
+  };
   const thresholdSaves = createPricingSaveQueue<number>(
     (game, value) => window.electron.session.setCardPriceThreshold(game, value),
     (game, failed) =>
@@ -86,10 +128,21 @@ export const createSessionSlice: StateCreator<
       poe1SessionInfo: null,
       poe2SessionInfo: null,
       isLoading: false,
+      isSavingCardVisibility: { poe1: false, poe2: false },
+      cardVisibilityErrors: { poe1: null, poe2: null },
       cardPriceThresholds: { poe1: 0, poe2: 0 },
       cardPriceThresholdErrors: { poe1: null, poe2: null },
       stackedDeckPriceOverrides: { poe1: null, poe2: null },
       stackedDeckPriceErrors: { poe1: null, poe2: null },
+
+      getIsSavingCardVisibility: () =>
+        get().currentSession.isSavingCardVisibility[
+          get().settings.getSelectedGame()
+        ],
+      getCardVisibilityError: () =>
+        get().currentSession.cardVisibilityErrors[
+          get().settings.getSelectedGame()
+        ],
 
       // Hydrate: Load current session snapshot (for overlay/new windows)
       hydrate: async () => {
@@ -184,7 +237,10 @@ export const createSessionSlice: StateCreator<
         // Listen for session state changes (start/stop)
         const unsubscribeStateChange = window.electron.session.onStateChanged(
           (payload) => {
+            visibilitySaveVersions[payload.game] += 1;
             set(({ currentSession }) => {
+              currentSession.isSavingCardVisibility[payload.game] = false;
+              currentSession.cardVisibilityErrors[payload.game] = null;
               if (payload.game === "poe1") {
                 currentSession.poe1SessionInfo = payload.isActive
                   ? payload.sessionInfo
@@ -312,6 +368,10 @@ export const createSessionSlice: StateCreator<
                 // Update existing card count and prices
                 const card = session.cards[existingCardIndex];
                 card.count = payload.delta.newCount;
+                card.hideIndefinitely =
+                  payload.delta.hideIndefinitely ??
+                  card.hideIndefinitely ??
+                  false;
                 // Update total values (price * count)
                 if (
                   card.price ||
@@ -339,6 +399,7 @@ export const createSessionSlice: StateCreator<
                 const newCard: any = {
                   name: payload.delta.cardName,
                   count: payload.delta.newCount,
+                  hideIndefinitely: payload.delta.hideIndefinitely ?? false,
                 };
                 if (
                   payload.delta.price ||
@@ -578,14 +639,31 @@ export const createSessionSlice: StateCreator<
         const currentHidePrice = card.price?.hidePrice || false;
 
         // Call backend to update
-        await window.electron.session.updateCardPriceVisibility(
-          activeGameView,
-          "current",
-          cardName,
-          !currentHidePrice,
+        await saveCardVisibility(activeGameView, () =>
+          window.electron.session.updateCardPriceVisibility(
+            activeGameView,
+            "current",
+            cardName,
+            !currentHidePrice,
+          ),
         );
 
         // State update will come via listener, no need to manually update
+      },
+
+      toggleCardHiddenIndefinitely: async (cardName) => {
+        const game = get().settings.getSelectedGame();
+        const card = get()
+          .currentSession.getSession()
+          ?.cards.find((entry) => entry.name === cardName);
+        if (!card?.price?.hidePrice) return;
+        await saveCardVisibility(game, () =>
+          window.electron.session.setCardHiddenIndefinitely(
+            game,
+            cardName,
+            !card.hideIndefinitely,
+          ),
+        );
       },
     },
   };

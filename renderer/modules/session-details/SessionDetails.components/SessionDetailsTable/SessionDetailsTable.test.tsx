@@ -113,6 +113,7 @@ const mockUseBoundStore = vi.mocked(useBoundStore);
 // ─── Helpers ───────────────────────────────────────────────────────────────
 
 const mockToggleCardPriceVisibility = vi.fn();
+const mockToggleCardHiddenIndefinitely = vi.fn();
 
 function makeCardEntry(overrides: Partial<CardEntry> = {}): CardEntry {
   return {
@@ -146,6 +147,8 @@ const defaultCardData: CardEntry[] = [
 function createMockSessionDetails(overrides: any = {}) {
   return {
     toggleCardPriceVisibility: mockToggleCardPriceVisibility,
+    toggleCardHiddenIndefinitely: mockToggleCardHiddenIndefinitely,
+    getSession: vi.fn().mockReturnValue({ priceSnapshot: {} }),
     getCardData: vi.fn().mockReturnValue(defaultCardData),
     getPriceData: vi
       .fn()
@@ -255,6 +258,121 @@ describe("SessionDetailsTable", () => {
   });
 
   // ── Visibility Toggle ──────────────────────────────────────────────────
+
+  describe("indefinite visibility toggle", () => {
+    it("places the new column immediately after the eye and leaves visible cells empty", () => {
+      setupStore({
+        getCardData: vi
+          .fn()
+          .mockReturnValue([
+            makeCardEntry({ hidePrice: false }),
+            makeCardEntry({ name: "The Nurse", hidePrice: true }),
+          ]),
+      });
+      renderWithProviders(<SessionDetailsTable />);
+      const headers = screen.getAllByRole("columnheader");
+      expect(headers[0]).toHaveAttribute("data-testid", "header-visibility");
+      expect(headers[1]).toHaveAttribute(
+        "data-testid",
+        "header-hideIndefinitely",
+      );
+      expect(
+        screen.getByTestId("cell-0-hideIndefinitely"),
+      ).toBeEmptyDOMElement();
+      expect(
+        screen.getByRole("img", { name: "Hide indefinitely" }),
+      ).toHaveClass("size-4");
+      expect(
+        screen
+          .getByTestId("header-hideIndefinitely")
+          .querySelector("[data-tip]"),
+      ).toHaveAttribute(
+        "data-tip",
+        "Keep hidden cards excluded from totals in future sessions",
+      );
+    });
+
+    it("hides the entire column when no cards are hidden and shows it when a card is hidden", () => {
+      const store = setupStore();
+      const { rerender } = renderWithProviders(<SessionDetailsTable />);
+      expect(
+        screen.queryByTestId("header-hideIndefinitely"),
+      ).not.toBeInTheDocument();
+      expect(
+        screen.queryByRole("button", { name: /Hide this card indefinitely/ }),
+      ).not.toBeInTheDocument();
+      store.getCardData.mockReturnValue([makeCardEntry({ hidePrice: true })]);
+      rerender(<SessionDetailsTable />);
+      expect(screen.getByTestId("header-hideIndefinitely")).toBeInTheDocument();
+      store.getCardData.mockReturnValue(defaultCardData);
+      rerender(<SessionDetailsTable />);
+      expect(
+        screen.queryByTestId("header-hideIndefinitely"),
+      ).not.toBeInTheDocument();
+    });
+
+    it.each([false, true])(
+      "shows the icon with remembered state %s and invokes the details action",
+      async (hidden) => {
+        setupStore({
+          getCardData: vi
+            .fn()
+            .mockReturnValue([
+              makeCardEntry({ hidePrice: true, hideIndefinitely: hidden }),
+            ]),
+        });
+        const { user } = renderWithProviders(<SessionDetailsTable />);
+        const button = screen.getByRole("button", {
+          name: hidden
+            ? /Stop hiding this card/
+            : /Hide this card indefinitely/,
+        });
+        expect(button).toHaveAttribute("aria-pressed", String(hidden));
+        expect(button.querySelector("svg")).toHaveClass(
+          hidden ? "text-orange-400" : "text-base-content/40",
+        );
+        expect(button.querySelector("svg")).toHaveClass("size-4", "shrink-0");
+        await user.click(button);
+        expect(mockToggleCardHiddenIndefinitely).toHaveBeenCalledWith(
+          "The Doctor",
+        );
+      },
+    );
+
+    it("disables both visibility buttons while saving and displays save failures", () => {
+      setupStore({
+        getCardData: vi
+          .fn()
+          .mockReturnValue([makeCardEntry({ hidePrice: true })]),
+        isSavingCardVisibility: true,
+        cardVisibilityError:
+          "Unable to save card visibility. Please try again.",
+      });
+      renderWithProviders(<SessionDetailsTable />);
+      expect(
+        screen.getByRole("button", { name: /Hide this card indefinitely/ }),
+      ).toBeDisabled();
+      expect(
+        screen.getByRole("button", { name: "Click to include in totals" }),
+      ).toBeDisabled();
+      expect(screen.getByRole("alert")).toHaveTextContent(
+        "Unable to save card visibility. Please try again.",
+      );
+    });
+
+    it("disables the icon when snapshot prices are unavailable", () => {
+      setupStore({
+        getCardData: vi
+          .fn()
+          .mockReturnValue([makeCardEntry({ hidePrice: true })]),
+        getSession: vi.fn().mockReturnValue({ priceSnapshot: null }),
+      });
+      renderWithProviders(<SessionDetailsTable />);
+      expect(
+        screen.getByRole("button", { name: /Hide this card indefinitely/ }),
+      ).toBeDisabled();
+    });
+  });
 
   describe("visibility toggle", () => {
     it("renders eye icon for visible cards", () => {

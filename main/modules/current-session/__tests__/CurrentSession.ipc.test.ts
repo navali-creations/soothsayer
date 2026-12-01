@@ -206,6 +206,8 @@ vi.mock("../CurrentSession.repository", () => ({
     getSessionTotalCount = mockRepoGetSessionTotalCount;
     getSessionCards = mockRepoGetSessionCards;
     updateCardPriceVisibility = mockRepoUpdateCardPriceVisibility;
+    getIndefinitelyHiddenCards = vi.fn(() => new Set<string>());
+    setCardHiddenIndefinitely = vi.fn();
     getCardPriceThreshold = vi.fn(() => 0);
     saveCardPriceThreshold = vi.fn();
     getStackedDeckPriceOverride = vi.fn(() => null);
@@ -328,7 +330,7 @@ describe("CurrentSessionService — IPC handlers", () => {
     });
     mockRepoGetSessionTotalCount.mockResolvedValue(0);
     mockRepoGetSessionCards.mockResolvedValue([]);
-    mockRepoUpdateCardPriceVisibility.mockResolvedValue(undefined);
+    mockRepoUpdateCardPriceVisibility.mockReturnValue(undefined);
     mockRepoCreateSessionSummary.mockResolvedValue(undefined);
     mockRepoGetRecentDrops.mockResolvedValue([]);
     mockGetSnapshotForSession.mockResolvedValue(MOCK_SNAPSHOT);
@@ -470,6 +472,81 @@ describe("CurrentSessionService — IPC handlers", () => {
     });
   });
 
+  describe("indefinite visibility handler", () => {
+    const channel = CurrentSessionChannel.SetCardHiddenIndefinitely;
+
+    it("validates the sender and every input before saving", async () => {
+      const save = vi
+        .spyOn(_service, "setCardHiddenIndefinitely")
+        .mockResolvedValue();
+      const handler = getIpcHandler(mockIpcHandle, channel);
+      const event = { sender: "trusted" };
+      expect(await handler(event, "poe1", "The Doctor", true)).toEqual({
+        success: true,
+      });
+      expect(mockAssertTrustedSender).toHaveBeenCalledWith(event, channel);
+      expect(mockAssertGameType).toHaveBeenCalledWith("poe1", channel);
+      expect(mockAssertCardName).toHaveBeenCalledWith("The Doctor", channel);
+      expect(mockAssertBoolean).toHaveBeenCalledWith(true, "hidden", channel);
+      expect(mockAssertSessionId).toHaveBeenCalledWith("current", channel);
+      expect(save).toHaveBeenCalledWith("poe1", "The Doctor", true, "current");
+    });
+
+    it("forwards a historical session ID after validating it", async () => {
+      const save = vi
+        .spyOn(_service, "setCardHiddenIndefinitely")
+        .mockResolvedValue();
+      const handler = getIpcHandler(mockIpcHandle, channel);
+      expect(
+        await handler(null, "poe1", "The Doctor", true, "past-session"),
+      ).toEqual({ success: true });
+      expect(mockAssertSessionId).toHaveBeenCalledWith("past-session", channel);
+      expect(save).toHaveBeenCalledWith(
+        "poe1",
+        "The Doctor",
+        true,
+        "past-session",
+      );
+    });
+
+    it.each(["sender", "game", "card", "hidden", "session"])(
+      "rejects invalid %s before saving",
+      async (input) => {
+        const validators = {
+          sender: mockAssertTrustedSender,
+          game: mockAssertGameType,
+          card: mockAssertCardName,
+          hidden: mockAssertBoolean,
+          session: mockAssertSessionId,
+        };
+        validators[input as keyof typeof validators].mockImplementationOnce(
+          () => {
+            throw new MockIpcValidationError(channel, "invalid input");
+          },
+        );
+        const save = vi
+          .spyOn(_service, "setCardHiddenIndefinitely")
+          .mockResolvedValue();
+        const handler = getIpcHandler(mockIpcHandle, channel);
+        expect(await handler(null, "poe1", "The Doctor", true)).toMatchObject({
+          success: false,
+        });
+        expect(save).not.toHaveBeenCalled();
+      },
+    );
+
+    it("returns a safe error if persistence fails", async () => {
+      vi.spyOn(_service, "setCardHiddenIndefinitely").mockRejectedValue(
+        new Error("private database path"),
+      );
+      const handler = getIpcHandler(mockIpcHandle, channel);
+      expect(await handler(null, "poe1", "The Doctor", false)).toEqual({
+        success: false,
+        error: "Unable to save card visibility",
+      });
+    });
+  });
+
   describe("card price threshold handlers", () => {
     it("returns the saved threshold after validating the game", async () => {
       const handler = getIpcHandler(
@@ -601,7 +678,7 @@ describe("CurrentSessionService — IPC handlers", () => {
       });
     });
 
-    it("should return 'Unknown error' for non-Error throws", async () => {
+    it("returns a safe error for non-Error throws", async () => {
       mockRepoGetLeagueId.mockRejectedValue("string-error");
 
       const handler = getIpcHandler(mockIpcHandle, CurrentSessionChannel.Start);
@@ -921,6 +998,34 @@ describe("CurrentSessionService — IPC handlers", () => {
   // ─── UpdateCardPriceVisibility handler ──────────────────────────────────
 
   describe("UpdateCardPriceVisibility handler", () => {
+    it("rejects secondary senders before invoking a visibility mutation", async () => {
+      const channel = CurrentSessionChannel.UpdateCardPriceVisibility;
+      mockAssertTrustedSender.mockImplementationOnce(() => {
+        throw new MockIpcValidationError(channel, "untrusted sender");
+      });
+      const update = vi.spyOn(_service, "updateCardPriceVisibility");
+      const handler = getIpcHandler(mockIpcHandle, channel);
+      const event = { sender: { id: 2 } };
+      expect(
+        await handler(event, "poe1", "current", "The Doctor", false),
+      ).toMatchObject({ success: false });
+      expect(mockAssertTrustedSender).toHaveBeenCalledWith(event, channel);
+      expect(update).not.toHaveBeenCalled();
+      expect(mockRepoUpdateCardPriceVisibility).not.toHaveBeenCalled();
+    });
+
+    it("does not expose persistence error details to the renderer", async () => {
+      vi.spyOn(_service, "updateCardPriceVisibility").mockRejectedValueOnce(
+        new Error("private database path"),
+      );
+      const handler = getIpcHandler(
+        mockIpcHandle,
+        CurrentSessionChannel.UpdateCardPriceVisibility,
+      );
+      expect(
+        await handler(null, "poe1", "current", "The Doctor", false),
+      ).toEqual({ success: false, error: "Unable to save card visibility" });
+    });
     async function startASession() {
       const startHandler = getIpcHandler(
         mockIpcHandle,
@@ -1073,7 +1178,9 @@ describe("CurrentSessionService — IPC handlers", () => {
     it("should return 'Unknown error' for non-Error throws", async () => {
       await startASession();
 
-      mockRepoUpdateCardPriceVisibility.mockRejectedValue("kaboom");
+      mockRepoUpdateCardPriceVisibility.mockImplementation(() => {
+        throw "kaboom";
+      });
 
       const handler = getIpcHandler(
         mockIpcHandle,
@@ -1083,7 +1190,7 @@ describe("CurrentSessionService — IPC handlers", () => {
 
       expect(result).toEqual({
         success: false,
-        error: "Unknown error",
+        error: "Unable to save card visibility",
       });
     });
 

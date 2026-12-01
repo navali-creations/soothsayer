@@ -464,6 +464,12 @@ describe("SessionsService", () => {
         },
       ]);
 
+      testDb.db
+        .prepare(
+          "INSERT INTO card_price_preferences (game, card_name, hide_indefinitely) VALUES (?, ?, ?)",
+        )
+        .run("poe1", "Hidden Card", 1);
+
       const priceSnapshot = buildPriceSnapshot({
         stackedDeckChaosCost: 5,
         cardPrices: {
@@ -479,6 +485,16 @@ describe("SessionsService", () => {
       const card = result!.cards.find((c) => c.name === "Hidden Card");
       expect(card).toBeDefined();
       expect(card!.price!.hidePrice).toBe(true);
+      expect(card!.hideIndefinitely).toBe(true);
+
+      testDb.db
+        .prepare(
+          "UPDATE card_price_preferences SET hide_indefinitely = 0 WHERE game = ? AND card_name = ?",
+        )
+        .run("poe1", "Hidden Card");
+      expect((await service.getSessionById(sessionId))?.cards[0]).toMatchObject(
+        { hideIndefinitely: false, price: { hidePrice: true } },
+      );
 
       // Exchange total should exclude hidden card
       expect(result!.totals!.totalValue).toBe(0);

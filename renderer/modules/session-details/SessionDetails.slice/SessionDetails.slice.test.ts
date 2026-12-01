@@ -418,6 +418,233 @@ describe("SessionDetailsSlice", () => {
     });
   });
 
+  describe("toggleCardHiddenIndefinitely", () => {
+    beforeEach(async () => {
+      electron.sessions.getById.mockResolvedValue(makeSessionDetail());
+      electron.session.getTimeline.mockResolvedValue(null);
+      await store.getState().sessionDetails.loadSession("test-session-id");
+    });
+
+    it.each([
+      "toggleCardPriceVisibility",
+      "toggleCardHiddenIndefinitely",
+    ] as const)(
+      "does not recreate a removed card when %s finishes",
+      async (action) => {
+        let finish!: (result: { success: boolean }) => void;
+        const api =
+          action === "toggleCardPriceVisibility"
+            ? electron.session.updateCardPriceVisibility
+            : electron.session.setCardHiddenIndefinitely;
+        api.mockReturnValueOnce(
+          new Promise((resolve) => {
+            finish = resolve;
+          }),
+        );
+        const pending = store.getState().sessionDetails[action]("The Nurse");
+        store.setState((state) => {
+          const session = state.sessionDetails.session!;
+          session.cards = session.cards.filter(
+            (card) => card.name !== "The Nurse",
+          );
+        });
+        const remainingCards = store.getState().sessionDetails.session!.cards;
+        finish({ success: true });
+        await pending;
+        expect(store.getState().sessionDetails.session?.cards).toEqual(
+          remainingCards,
+        );
+        expect(store.getState().sessionDetails.session?.cards).toHaveLength(2);
+        expect(store.getState().sessionDetails.cardVisibilityError).toBeNull();
+        expect(store.getState().sessionDetails.isSavingCardVisibility).toBe(
+          false,
+        );
+      },
+    );
+
+    it.each([
+      "toggleCardPriceVisibility",
+      "toggleCardHiddenIndefinitely",
+    ] as const)(
+      "ignores stale %s completion after navigating to another session",
+      async (action) => {
+        let finishOld!: (result: { success: boolean }) => void;
+        let finishNew!: (result: { success: boolean }) => void;
+        const api =
+          action === "toggleCardPriceVisibility"
+            ? electron.session.updateCardPriceVisibility
+            : electron.session.setCardHiddenIndefinitely;
+        api
+          .mockReturnValueOnce(
+            new Promise((resolve) => {
+              finishOld = resolve;
+            }),
+          )
+          .mockReturnValueOnce(
+            new Promise((resolve) => {
+              finishNew = resolve;
+            }),
+          );
+        const oldSave = store.getState().sessionDetails[action]("The Nurse");
+        electron.sessions.getById.mockResolvedValueOnce(
+          makeSessionDetail({ id: "next-session" }),
+        );
+        await store.getState().sessionDetails.loadSession("next-session");
+        const newSave = store.getState().sessionDetails[action]("The Nurse");
+        finishOld({ success: false });
+        await oldSave;
+        expect(store.getState().sessionDetails.isSavingCardVisibility).toBe(
+          true,
+        );
+        expect(store.getState().sessionDetails.cardVisibilityError).toBeNull();
+        finishNew({ success: true });
+        await newSave;
+        expect(store.getState().sessionDetails.session?.id).toBe(
+          "next-session",
+        );
+        expect(store.getState().sessionDetails.isSavingCardVisibility).toBe(
+          false,
+        );
+        expect(store.getState().sessionDetails.cardVisibilityError).toBeNull();
+      },
+    );
+
+    it.each([false, true])(
+      "toggles the remembered choice from %s using the viewed session's game and ID",
+      async (hidden) => {
+        store.setState((state) => {
+          state.settings.selectedGame = "poe2";
+          state.sessionDetails.session!.cards[2].hideIndefinitely = hidden;
+        });
+        await store
+          .getState()
+          .sessionDetails.toggleCardHiddenIndefinitely("The Nurse");
+        expect(electron.session.setCardHiddenIndefinitely).toHaveBeenCalledWith(
+          "poe1",
+          "The Nurse",
+          !hidden,
+          "test-session-id",
+        );
+        expect(
+          store
+            .getState()
+            .sessionDetails.getCardData()
+            .find((card) => card.name === "The Nurse"),
+        ).toMatchObject({ hideIndefinitely: !hidden, hidePrice: true });
+        expect(store.getState().sessionDetails.isSavingCardVisibility).toBe(
+          false,
+        );
+        expect(store.getState().sessionDetails.cardVisibilityError).toBeNull();
+      },
+    );
+
+    it.each(["response", "rejection"])(
+      "keeps the previous choice and reports a %s failure",
+      async (failure) => {
+        if (failure === "response")
+          electron.session.setCardHiddenIndefinitely.mockResolvedValueOnce({
+            success: false,
+          });
+        else
+          electron.session.setCardHiddenIndefinitely.mockRejectedValueOnce(
+            new Error("failed"),
+          );
+        await store
+          .getState()
+          .sessionDetails.toggleCardHiddenIndefinitely("The Nurse");
+        expect(
+          store.getState().sessionDetails.session?.cards[2].hideIndefinitely,
+        ).toBeUndefined();
+        expect(store.getState().sessionDetails.cardVisibilityError).toBe(
+          "Unable to save card visibility. Please try again.",
+        );
+        expect(store.getState().sessionDetails.isSavingCardVisibility).toBe(
+          false,
+        );
+      },
+    );
+
+    it("ignores visible cards, missing cards and missing sessions", async () => {
+      await store
+        .getState()
+        .sessionDetails.toggleCardHiddenIndefinitely("The Doctor");
+      await store
+        .getState()
+        .sessionDetails.toggleCardHiddenIndefinitely("missing");
+      store.getState().sessionDetails.clearSession();
+      await store
+        .getState()
+        .sessionDetails.toggleCardHiddenIndefinitely("The Nurse");
+      expect(electron.session.setCardHiddenIndefinitely).not.toHaveBeenCalled();
+    });
+
+    it("prevents overlapping saves, clears prior errors and ignores completion after navigation", async () => {
+      let finish!: (value: { success: boolean }) => void;
+      electron.session.setCardHiddenIndefinitely.mockReturnValueOnce(
+        new Promise((resolve) => {
+          finish = resolve;
+        }),
+      );
+      store.setState((state) => {
+        state.sessionDetails.cardVisibilityError = "previous error";
+      });
+      const pending = store
+        .getState()
+        .sessionDetails.toggleCardHiddenIndefinitely("The Nurse");
+      expect(store.getState().sessionDetails.isSavingCardVisibility).toBe(true);
+      expect(store.getState().sessionDetails.cardVisibilityError).toBeNull();
+      await store
+        .getState()
+        .sessionDetails.toggleCardHiddenIndefinitely("The Nurse");
+      await store
+        .getState()
+        .sessionDetails.toggleCardPriceVisibility("The Nurse");
+      expect(electron.session.setCardHiddenIndefinitely).toHaveBeenCalledTimes(
+        1,
+      );
+      expect(electron.session.updateCardPriceVisibility).not.toHaveBeenCalled();
+      store.getState().sessionDetails.clearSession();
+      finish({ success: true });
+      await pending;
+      expect(store.getState().sessionDetails.session).toBeNull();
+      expect(store.getState().sessionDetails.isSavingCardVisibility).toBe(
+        false,
+      );
+    });
+
+    it("clears the remembered choice when showing a card with the regular eye", async () => {
+      store.setState((state) => {
+        state.sessionDetails.session!.cards[2].hideIndefinitely = true;
+      });
+      await store
+        .getState()
+        .sessionDetails.toggleCardPriceVisibility("The Nurse");
+      expect(store.getState().sessionDetails.session?.cards[2]).toMatchObject({
+        hideIndefinitely: false,
+        price: { hidePrice: false },
+      });
+    });
+
+    it("reverts a rejected regular-eye response without clearing the remembered choice", async () => {
+      store.setState((state) => {
+        state.sessionDetails.session!.cards[2].hideIndefinitely = true;
+      });
+      electron.session.updateCardPriceVisibility.mockResolvedValueOnce({
+        success: false,
+      });
+      await store
+        .getState()
+        .sessionDetails.toggleCardPriceVisibility("The Nurse");
+      expect(store.getState().sessionDetails.session?.cards[2]).toMatchObject({
+        hideIndefinitely: true,
+        price: { hidePrice: true },
+      });
+      expect(store.getState().sessionDetails.cardVisibilityError).toBe(
+        "Unable to save card visibility. Please try again.",
+      );
+    });
+  });
+
   describe("getters", () => {
     async function loadSession(
       sessionOverrides: Partial<DetailedDivinationCardStats> = {},

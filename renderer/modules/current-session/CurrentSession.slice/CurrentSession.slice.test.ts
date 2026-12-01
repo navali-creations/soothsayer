@@ -6,7 +6,10 @@ import {
   createTestStore,
   type TestStore,
 } from "~/renderer/__test-setup__/test-store";
-import type { DetailedDivinationCardStats } from "~/types/data-stores";
+import type {
+  DetailedDivinationCardStats,
+  SessionCardDelta,
+} from "~/types/data-stores";
 
 import { timelineBuffer } from "../CurrentSession.components/SessionProfitTimeline/timeline-buffer/timeline-buffer";
 
@@ -1309,6 +1312,245 @@ describe("CurrentSessionSlice", () => {
         "poe1",
         "current",
         "The Doctor",
+        false,
+      );
+    });
+  });
+
+  describe("toggleCardHiddenIndefinitely", () => {
+    beforeEach(() => {
+      store = createTestStore({ settings: { selectedGame: "poe1" } });
+      const session = makeSession();
+      session.cards[0].price!.hidePrice = true;
+      store.setState((state) => {
+        state.currentSession.poe1Session = session;
+      });
+    });
+
+    it("keeps pending saves and failures isolated between game views", async () => {
+      let finishPoe1!: (result: { success: boolean }) => void;
+      electron.session.setCardHiddenIndefinitely
+        .mockReturnValueOnce(
+          new Promise((resolve) => {
+            finishPoe1 = resolve;
+          }),
+        )
+        .mockResolvedValueOnce({ success: true });
+      const poe2 = makeSession({ id: "poe2-visibility-session", game: "poe2" });
+      poe2.cards[0].price!.hidePrice = true;
+      store.setState((state) => {
+        state.currentSession.poe2Session = poe2;
+      });
+      const pendingPoe1 = store
+        .getState()
+        .currentSession.toggleCardHiddenIndefinitely("The Doctor");
+      store.setState((state) => {
+        state.settings.selectedGame = "poe2";
+      });
+      expect(store.getState().currentSession.getIsSavingCardVisibility()).toBe(
+        false,
+      );
+      await store
+        .getState()
+        .currentSession.toggleCardHiddenIndefinitely("The Doctor");
+      expect(
+        electron.session.setCardHiddenIndefinitely,
+      ).toHaveBeenNthCalledWith(2, "poe2", "The Doctor", true);
+      expect(store.getState().currentSession.isSavingCardVisibility.poe1).toBe(
+        true,
+      );
+      finishPoe1({ success: false });
+      await pendingPoe1;
+      expect(
+        store.getState().currentSession.getCardVisibilityError(),
+      ).toBeNull();
+      store.setState((state) => {
+        state.settings.selectedGame = "poe1";
+      });
+      expect(store.getState().currentSession.getCardVisibilityError()).toBe(
+        "Unable to save card visibility. Please try again.",
+      );
+    });
+
+    it("ignores a previous session's completion while a new session saves", async () => {
+      let finishOld!: (result: { success: boolean }) => void;
+      let finishNew!: (result: { success: boolean }) => void;
+      electron.session.setCardHiddenIndefinitely
+        .mockReturnValueOnce(
+          new Promise((resolve) => {
+            finishOld = resolve;
+          }),
+        )
+        .mockReturnValueOnce(
+          new Promise((resolve) => {
+            finishNew = resolve;
+          }),
+        );
+      store.getState().currentSession.startListening();
+      const pendingOld = store
+        .getState()
+        .currentSession.toggleCardHiddenIndefinitely("The Doctor");
+      const stateChanged =
+        electron.session.onStateChanged.mock.calls.at(-1)![0];
+      stateChanged({ game: "poe1", isActive: false, sessionInfo: null });
+      const newSession = makeSession({ id: "new-visibility-session" });
+      newSession.cards[0].price!.hidePrice = true;
+      store.setState((state) => {
+        state.currentSession.poe1Session = newSession;
+      });
+      const pendingNew = store
+        .getState()
+        .currentSession.toggleCardHiddenIndefinitely("The Doctor");
+      finishOld({ success: false });
+      await pendingOld;
+      expect(store.getState().currentSession.getIsSavingCardVisibility()).toBe(
+        true,
+      );
+      expect(
+        store.getState().currentSession.getCardVisibilityError(),
+      ).toBeNull();
+      finishNew({ success: true });
+      await pendingNew;
+      expect(store.getState().currentSession.getIsSavingCardVisibility()).toBe(
+        false,
+      );
+    });
+
+    it.each([false, true])(
+      "saves the opposite preference of %s and waits for backend updates",
+      async (hidden) => {
+        store.setState((state) => {
+          state.currentSession.poe1Session!.cards[0].hideIndefinitely = hidden;
+        });
+        await store
+          .getState()
+          .currentSession.toggleCardHiddenIndefinitely("The Doctor");
+        expect(electron.session.setCardHiddenIndefinitely).toHaveBeenCalledWith(
+          "poe1",
+          "The Doctor",
+          !hidden,
+        );
+        expect(
+          store.getState().currentSession.poe1Session?.cards[0]
+            .hideIndefinitely,
+        ).toBe(hidden);
+        expect(
+          store.getState().currentSession.isSavingCardVisibility.poe1,
+        ).toBe(false);
+      },
+    );
+
+    it("ignores visible cards, missing cards and missing sessions", async () => {
+      await store
+        .getState()
+        .currentSession.toggleCardHiddenIndefinitely("Rain of Chaos");
+      await store
+        .getState()
+        .currentSession.toggleCardHiddenIndefinitely("missing");
+      store.setState((state) => {
+        state.currentSession.poe1Session = null;
+      });
+      await store
+        .getState()
+        .currentSession.toggleCardHiddenIndefinitely("The Doctor");
+      expect(electron.session.setCardHiddenIndefinitely).not.toHaveBeenCalled();
+    });
+
+    it("carries remembered flags through deltas for new and existing cards", () => {
+      store.getState().currentSession.startListening();
+      const callback = electron.session.onCardDelta.mock.calls.at(-1)![0];
+      const delta: SessionCardDelta = {
+        cardName: "The Nurse",
+        newCount: 1,
+        totalCount: 33,
+        price: { chaosValue: 20, divineValue: 0.1 },
+        hidePrice: true,
+        hideIndefinitely: true,
+        updatedTotals: makeSession().totals!,
+        recentDrop: { cardName: "The Nurse", rarity: 0, price: null },
+      };
+      callback({ game: "poe1", delta });
+      const getCard = () =>
+        store
+          .getState()
+          .currentSession.poe1Session?.cards.find(
+            (card) => card.name === "The Nurse",
+          );
+      expect(getCard()).toMatchObject({
+        hideIndefinitely: true,
+        price: { hidePrice: true },
+      });
+      callback({
+        game: "poe1",
+        delta: { ...delta, newCount: 2, hideIndefinitely: false },
+      });
+      expect(getCard()).toMatchObject({ count: 2, hideIndefinitely: false });
+      callback({
+        game: "poe1",
+        delta: { ...delta, newCount: 3, hideIndefinitely: undefined },
+      });
+      expect(getCard()).toMatchObject({ count: 3, hideIndefinitely: false });
+    });
+
+    it.each(["response", "rejection"])(
+      "surfaces %s failures without changing the remembered choice",
+      async (failure) => {
+        if (failure === "response")
+          electron.session.setCardHiddenIndefinitely.mockResolvedValueOnce({
+            success: false,
+          });
+        else
+          electron.session.setCardHiddenIndefinitely.mockRejectedValueOnce(
+            new Error("failed"),
+          );
+        await store
+          .getState()
+          .currentSession.toggleCardHiddenIndefinitely("The Doctor");
+        expect(store.getState().currentSession.cardVisibilityErrors.poe1).toBe(
+          "Unable to save card visibility. Please try again.",
+        );
+        expect(
+          store.getState().currentSession.poe1Session?.cards[0]
+            .hideIndefinitely,
+        ).toBeUndefined();
+        expect(
+          store.getState().currentSession.isSavingCardVisibility.poe1,
+        ).toBe(false);
+      },
+    );
+
+    it("prevents overlapping visibility saves and clears an error on retry", async () => {
+      let finish!: (result: { success: boolean }) => void;
+      electron.session.setCardHiddenIndefinitely.mockReturnValueOnce(
+        new Promise((resolve) => {
+          finish = resolve;
+        }),
+      );
+      store.setState((state) => {
+        state.currentSession.cardVisibilityErrors.poe1 = "previous error";
+      });
+      const pending = store
+        .getState()
+        .currentSession.toggleCardHiddenIndefinitely("The Doctor");
+      expect(store.getState().currentSession.isSavingCardVisibility.poe1).toBe(
+        true,
+      );
+      expect(
+        store.getState().currentSession.cardVisibilityErrors.poe1,
+      ).toBeNull();
+      await store
+        .getState()
+        .currentSession.toggleCardHiddenIndefinitely("The Doctor");
+      await store
+        .getState()
+        .currentSession.toggleCardPriceVisibility("The Doctor");
+      expect(electron.session.setCardHiddenIndefinitely).toHaveBeenCalledTimes(
+        1,
+      );
+      expect(electron.session.updateCardPriceVisibility).not.toHaveBeenCalled();
+      finish({ success: true });
+      await pending;
+      expect(store.getState().currentSession.isSavingCardVisibility.poe1).toBe(
         false,
       );
     });

@@ -13,8 +13,14 @@ vi.mock("~/renderer/store", async () => {
 });
 
 vi.mock("~/renderer/components", () => ({
-  Table: ({ data, emptyMessage }: any) => (
-    <div data-testid="table" data-rows={data.length}>
+  Table: ({ data, columns, emptyMessage }: any) => (
+    <div
+      data-testid="table"
+      data-rows={data.length}
+      data-columns={columns
+        .map((column: { id: string }) => column.id)
+        .join(",")}
+    >
       {data.length === 0 && emptyMessage && <span>{emptyMessage}</span>}
     </div>
   ),
@@ -37,6 +43,7 @@ function createMockStore(overrides: any = {}) {
   return {
     currentSession: {
       getIsCurrentSessionActive: vi.fn(() => false),
+      getCardVisibilityError: vi.fn(() => null),
       getSession: vi.fn(() => ({ cards: [] })),
       ...overrides.currentSession,
     },
@@ -99,6 +106,58 @@ describe("CurrentSessionTable", () => {
     renderWithProviders(<CurrentSessionTable />);
 
     expect(screen.getByText("Cards Opened")).toBeInTheDocument();
+  });
+
+  it("places the remembered-hide column immediately after the eye", () => {
+    setupStore({
+      currentSession: {
+        getSession: vi.fn(() => ({
+          cards: [{ name: "The Doctor", count: 1, price: { hidePrice: true } }],
+        })),
+      },
+    });
+    renderWithProviders(<CurrentSessionTable />);
+    expect(screen.getByTestId("table")).toHaveAttribute(
+      "data-columns",
+      "hidePrice,hideIndefinitely,name,count,ratio,chaosValue,totalValue",
+    );
+  });
+
+  it("removes the indefinite-hide column after the last hidden card is shown", () => {
+    const store = setupStore({
+      currentSession: {
+        getSession: vi.fn(() => ({
+          cards: [{ name: "The Doctor", count: 1, price: { hidePrice: true } }],
+        })),
+      },
+    });
+    const { rerender } = renderWithProviders(<CurrentSessionTable />);
+    expect(screen.getByTestId("table")).toHaveAttribute(
+      "data-columns",
+      expect.stringContaining("hideIndefinitely"),
+    );
+    store.currentSession.getSession.mockReturnValue({
+      cards: [{ name: "The Doctor", count: 1, price: { hidePrice: false } }],
+    });
+    rerender(<CurrentSessionTable />);
+    expect(screen.getByTestId("table")).toHaveAttribute(
+      "data-columns",
+      "hidePrice,name,count,ratio,chaosValue,totalValue",
+    );
+  });
+
+  it("shows a failed visibility save as an alert", () => {
+    setupStore({
+      currentSession: {
+        getCardVisibilityError: vi.fn(
+          () => "Unable to save card visibility. Please try again.",
+        ),
+      },
+    });
+    renderWithProviders(<CurrentSessionTable />);
+    expect(screen.getByRole("alert")).toHaveTextContent(
+      "Unable to save card visibility. Please try again.",
+    );
   });
 
   it("renders Table component when cards exist", () => {

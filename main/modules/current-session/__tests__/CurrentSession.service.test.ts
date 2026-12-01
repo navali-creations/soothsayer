@@ -2029,6 +2029,377 @@ describe("CurrentSessionService", () => {
     });
   });
 
+  describe("indefinite card visibility", () => {
+    const cardName = "Rain of Chaos";
+    const prepareHiddenCard = async () => {
+      await service.startSession("poe1", "Settlers");
+      await service.addCard("poe1", "Settlers", cardName, "remembered-first");
+      await service.updateCardPriceVisibility(
+        "poe1",
+        "current",
+        cardName,
+        true,
+      );
+    };
+
+    it("preserves the remembered rule when an edit arrives during session shutdown", async () => {
+      await prepareHiddenCard();
+      await service.setCardHiddenIndefinitely("poe1", cardName, true);
+      const stopping = service.stopSession("poe1");
+      await expect(
+        service.setCardHiddenIndefinitely("poe1", cardName, false),
+      ).rejects.toThrow("The session is stopping");
+      await stopping;
+      expect(
+        testDb.db
+          .prepare(
+            "SELECT hide_indefinitely FROM card_price_preferences WHERE game = ? AND card_name = ?",
+          )
+          .get("poe1", cardName),
+      ).toEqual({ hide_indefinitely: 1 });
+      await service.startSession("poe1", "Settlers");
+      await service.addCard(
+        "poe1",
+        "Settlers",
+        cardName,
+        "after-rejected-shutdown-edit",
+      );
+      expect((await service.getCurrentSession("poe1"))?.cards[0]).toMatchObject(
+        { hideIndefinitely: true, price: { hidePrice: true } },
+      );
+    });
+
+    it("changes historical visibility without changing or broadcasting the live session", async () => {
+      await prepareHiddenCard();
+      const historicalId = service.getActiveSessionInfo("poe1")!.sessionId;
+      await service.stopSession("poe1");
+      await service.startSession("poe1", "Settlers");
+      await service.addCard(
+        "poe1",
+        "Settlers",
+        cardName,
+        "live-card-during-history-edit",
+      );
+      const liveId = service.getActiveSessionInfo("poe1")!.sessionId;
+      mockWebContentsSend.mockClear();
+      await service.updateCardPriceVisibility(
+        "poe1",
+        historicalId,
+        cardName,
+        false,
+      );
+      expect(mockWebContentsSend).not.toHaveBeenCalled();
+      expect(
+        testDb.db
+          .prepare(
+            "SELECT hide_price FROM session_cards WHERE session_id = ? AND card_name = ?",
+          )
+          .get(historicalId, cardName),
+      ).toEqual({ hide_price: 0 });
+      const live = await service.getCurrentSession("poe1");
+      expect(live?.id).toBe(liveId);
+      expect(live?.cards[0]).toMatchObject({
+        count: 1,
+        hideIndefinitely: false,
+        price: { hidePrice: false },
+      });
+      expect(live?.totals?.totalValue).toBe(1.5);
+    });
+
+    it("does not absorb another game's drop into a failing preference transaction", async () => {
+      await prepareHiddenCard();
+      await service.setCardHiddenIndefinitely("poe1", cardName, true);
+      await seedLeague(testDb.kysely, { game: "poe2", name: "Standard" });
+      await service.startSession("poe2", "Standard");
+      let otherDrop: Promise<void> | undefined;
+      testDb.db.function("schedule_other_game_drop", () => {
+        otherDrop = service.addCard(
+          "poe2",
+          "Standard",
+          "The Doctor",
+          "transaction-isolation-drop",
+        );
+        return 0;
+      });
+      testDb.db.exec(`
+        CREATE TRIGGER schedule_other_drop AFTER UPDATE ON session_cards
+        WHEN NEW.card_name = 'Rain of Chaos'
+        BEGIN SELECT schedule_other_game_drop(); END;
+        CREATE TRIGGER fail_preference_delete BEFORE DELETE ON card_price_preferences
+        BEGIN SELECT RAISE(ABORT, 'save failed'); END;
+      `);
+      await expect(
+        service.updateCardPriceVisibility("poe1", "current", cardName, false),
+      ).rejects.toThrow("save failed");
+      expect(otherDrop).toBeDefined();
+      await otherDrop;
+      expect((await service.getCurrentSession("poe2"))?.cards[0]).toMatchObject(
+        { name: "The Doctor", count: 1 },
+      );
+      expect((await service.getCurrentSession("poe1"))?.cards[0]).toMatchObject(
+        { hideIndefinitely: true, price: { hidePrice: true } },
+      );
+      expect(testDb.db.inTransaction).toBe(false);
+    });
+
+    it("keeps a saved rule when the requested session contains no matching card", async () => {
+      await prepareHiddenCard();
+      await service.setCardHiddenIndefinitely("poe1", cardName, true);
+      await service.stopSession("poe1");
+      await service.startSession("poe1", "Settlers");
+      await expect(
+        service.updateCardPriceVisibility("poe1", "current", cardName, false),
+      ).rejects.toThrow("Card not found in session");
+      await service.addCard(
+        "poe1",
+        "Settlers",
+        cardName,
+        "missing-card-preference-preserved",
+      );
+      expect((await service.getCurrentSession("poe1"))?.cards[0]).toMatchObject(
+        { hideIndefinitely: true, price: { hidePrice: true } },
+      );
+    });
+
+    it("remembers hides across sessions, leagues and service restarts without changing counts or history", async () => {
+      await prepareHiddenCard();
+      const firstSessionId = service.getActiveSessionInfo("poe1")!.sessionId;
+      await service.setCardHiddenIndefinitely("poe1", cardName, true);
+      expect(
+        (await service.getCurrentSession("poe1"))?.cards[0].hideIndefinitely,
+      ).toBe(true);
+      await service.stopSession("poe1");
+      resetSingleton(CurrentSessionService);
+      service = CurrentSessionService.getInstance();
+      await seedLeague(testDb.kysely, { game: "poe1", name: "Standard" });
+      await service.startSession("poe1", "Standard");
+      mockWebContentsSend.mockClear();
+      await service.addCard("poe1", "Standard", cardName, "remembered-next");
+      await service.addCard(
+        "poe1",
+        "Standard",
+        "The Doctor",
+        "remembered-doctor",
+      );
+      const session = await service.getCurrentSession("poe1");
+      expect(session?.totalCount).toBe(2);
+      expect(
+        session?.cards.find((card) => card.name === cardName),
+      ).toMatchObject({
+        count: 1,
+        hideIndefinitely: true,
+        price: { hidePrice: true },
+      });
+      expect(session?.totals?.totalValue).toBe(1200);
+      expect(session?.timeline?.totalChaosValue).toBe(1200);
+      expect(mockWebContentsSend).toHaveBeenCalledWith(
+        CurrentSessionChannel.CardDelta,
+        expect.objectContaining({
+          delta: expect.objectContaining({
+            cardName,
+            hideIndefinitely: true,
+            hidePrice: true,
+            recentDrop: expect.objectContaining({ rarity: 0 }),
+          }),
+        }),
+      );
+      await service.updateCardPriceVisibility(
+        "poe1",
+        "current",
+        cardName,
+        false,
+      );
+      expect(
+        (await service.getCurrentSession("poe1"))?.totals?.totalValue,
+      ).toBe(1201.5);
+      const history = await testDb.kysely
+        .selectFrom("session_cards")
+        .select("hide_price")
+        .where("session_id", "=", firstSessionId)
+        .executeTakeFirstOrThrow();
+      expect(history.hide_price).toBe(1);
+      await service.stopSession("poe1");
+      await service.startSession("poe1", "Settlers");
+      await service.addCard("poe1", "Settlers", cardName, "remembered-cleared");
+      expect((await service.getCurrentSession("poe1"))?.cards[0]).toMatchObject(
+        { hideIndefinitely: false, price: { hidePrice: false } },
+      );
+    });
+
+    it("keeps game preferences independent", async () => {
+      await prepareHiddenCard();
+      await service.setCardHiddenIndefinitely("poe1", cardName, true);
+      await seedLeague(testDb.kysely, { game: "poe2", name: "Standard" });
+      await service.startSession("poe2", "Standard");
+      await service.addCard("poe2", "Standard", cardName, "other-game");
+      expect((await service.getCurrentSession("poe2"))?.cards[0]).toMatchObject(
+        { hideIndefinitely: false, price: { hidePrice: false } },
+      );
+    });
+
+    it("preserves remembered hides when clearing the threshold and leaves this session hidden when disabled", async () => {
+      await service.setCardPriceThreshold("poe1", 2);
+      await service.startSession("poe1", "Settlers");
+      await service.addCard(
+        "poe1",
+        "Settlers",
+        cardName,
+        "threshold-remembered",
+      );
+      await service.setCardHiddenIndefinitely("poe1", cardName, true);
+      await service.setCardPriceThreshold("poe1", 0);
+      expect(
+        (await service.getCurrentSession("poe1"))?.cards[0].price?.hidePrice,
+      ).toBe(true);
+      await service.setCardHiddenIndefinitely("poe1", cardName, false);
+      expect((await service.getCurrentSession("poe1"))?.cards[0]).toMatchObject(
+        { hideIndefinitely: false, price: { hidePrice: true } },
+      );
+      await service.stopSession("poe1");
+      await service.startSession("poe1", "Settlers");
+      await service.addCard("poe1", "Settlers", cardName, "next-visible");
+      expect(
+        (await service.getCurrentSession("poe1"))?.cards[0].price?.hidePrice,
+      ).toBe(false);
+    });
+
+    it("can enable and disable future hides from a completed session without a live session", async () => {
+      await prepareHiddenCard();
+      const sessionId = service.getActiveSessionInfo("poe1")!.sessionId;
+      await service.stopSession("poe1");
+      await service.setCardHiddenIndefinitely(
+        "poe1",
+        cardName,
+        true,
+        sessionId,
+      );
+      await service.startSession("poe1", "Settlers");
+      await service.addCard(
+        "poe1",
+        "Settlers",
+        cardName,
+        "from-history-hidden",
+      );
+      expect((await service.getCurrentSession("poe1"))?.cards[0]).toMatchObject(
+        { hideIndefinitely: true, price: { hidePrice: true } },
+      );
+      await service.stopSession("poe1");
+      await service.setCardHiddenIndefinitely(
+        "poe1",
+        cardName,
+        false,
+        sessionId,
+      );
+      expect(
+        testDb.db
+          .prepare("SELECT hide_price FROM session_cards WHERE session_id = ?")
+          .get(sessionId),
+      ).toEqual({ hide_price: 1 });
+      await service.startSession("poe1", "Settlers");
+      await service.addCard(
+        "poe1",
+        "Settlers",
+        cardName,
+        "from-history-visible",
+      );
+      expect((await service.getCurrentSession("poe1"))?.cards[0]).toMatchObject(
+        { hideIndefinitely: false, price: { hidePrice: false } },
+      );
+    });
+
+    it("updates the live preference when changed from history and clears it when showing a historical card", async () => {
+      await prepareHiddenCard();
+      const sessionId = service.getActiveSessionInfo("poe1")!.sessionId;
+      await service.stopSession("poe1");
+      await service.startSession("poe1", "Settlers");
+      await service.addCard(
+        "poe1",
+        "Settlers",
+        cardName,
+        "current-visible-history-rule",
+      );
+      await service.setCardHiddenIndefinitely(
+        "poe1",
+        cardName,
+        true,
+        sessionId,
+      );
+      expect((await service.getCurrentSession("poe1"))?.cards[0]).toMatchObject(
+        { hideIndefinitely: true, price: { hidePrice: false } },
+      );
+      await service.updateCardPriceVisibility(
+        "poe1",
+        sessionId,
+        cardName,
+        false,
+      );
+      expect(
+        (await service.getCurrentSession("poe1"))?.cards[0].hideIndefinitely,
+      ).toBe(false);
+      expect(
+        testDb.db
+          .prepare("SELECT hide_price FROM session_cards WHERE session_id = ?")
+          .get(sessionId),
+      ).toEqual({ hide_price: 0 });
+    });
+
+    it("rejects missing sessions and sessions from another game before changing a preference", async () => {
+      await prepareHiddenCard();
+      const sessionId = service.getActiveSessionInfo("poe1")!.sessionId;
+      await service.stopSession("poe1");
+      await expect(
+        service.setCardHiddenIndefinitely("poe1", cardName, true, "missing"),
+      ).rejects.toThrow("Invalid session");
+      await expect(
+        service.setCardHiddenIndefinitely("poe2", cardName, true, sessionId),
+      ).rejects.toThrow("Invalid session");
+      await expect(
+        service.updateCardPriceVisibility("poe2", sessionId, cardName, false),
+      ).rejects.toThrow("Invalid session");
+      expect(
+        testDb.db.prepare("SELECT * FROM card_price_preferences").all(),
+      ).toEqual([]);
+    });
+
+    it("does not remember ordinary hides", async () => {
+      await prepareHiddenCard();
+      await service.stopSession("poe1");
+      await service.startSession("poe1", "Settlers");
+      await service.addCard("poe1", "Settlers", cardName, "ordinary-next");
+      expect(
+        (await service.getCurrentSession("poe1"))?.cards[0].price?.hidePrice,
+      ).toBe(false);
+    });
+
+    it("rejects missing sessions, missing cards and visible cards", async () => {
+      await expect(
+        service.setCardHiddenIndefinitely("poe1", cardName, true),
+      ).rejects.toThrow("No active session");
+      await service.startSession("poe1", "Settlers");
+      await expect(
+        service.setCardHiddenIndefinitely("poe1", cardName, true),
+      ).rejects.toThrow("Only hidden cards");
+      await service.addCard("poe1", "Settlers", cardName, "visible-first");
+      await expect(
+        service.setCardHiddenIndefinitely("poe1", cardName, true),
+      ).rejects.toThrow("Only hidden cards");
+    });
+
+    it("keeps cache and session unchanged if saving fails", async () => {
+      await prepareHiddenCard();
+      const save = vi
+        .spyOn(CurrentSessionRepository.prototype, "setCardHiddenIndefinitely")
+        .mockRejectedValueOnce(new Error("save failed"));
+      await expect(
+        service.setCardHiddenIndefinitely("poe1", cardName, true),
+      ).rejects.toThrow("save failed");
+      expect((await service.getCurrentSession("poe1"))?.cards[0]).toMatchObject(
+        { hideIndefinitely: false, price: { hidePrice: true } },
+      );
+      save.mockRestore();
+    });
+  });
+
   // ─── updateCardPriceVisibility ─────────────────────────────────────────
 
   describe("updateCardPriceVisibility", () => {

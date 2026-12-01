@@ -1038,6 +1038,28 @@ describe("SessionsRepository", () => {
   // ─── getSessionCards ─────────────────────────────────────────────────
 
   describe("getSessionCards", () => {
+    it("loads current future-session preferences for the session's game", async () => {
+      const leagueId = await seedLeague(testDb.kysely, { game: "poe1" });
+      const sessionId = await seedSession(testDb.kysely, {
+        game: "poe1",
+        leagueId,
+      });
+      await seedSessionCards(testDb.kysely, sessionId, [
+        { cardName: "The Doctor", count: 1, hidePrice: true },
+        { cardName: "The Nurse", count: 1 },
+      ]);
+      const preferences = new CurrentSessionRepository(testDb.kysely);
+      await preferences.setCardHiddenIndefinitely("poe1", "The Doctor", true);
+      await preferences.setCardHiddenIndefinitely("poe2", "The Nurse", true);
+      const cards = await repository.getSessionCards(sessionId);
+      expect(
+        cards.find((card) => card.cardName === "The Doctor"),
+      ).toMatchObject({ hideIndefinitely: true, hidePrice: true });
+      expect(cards.find((card) => card.cardName === "The Nurse")).toMatchObject(
+        { hideIndefinitely: false, hidePrice: false },
+      );
+    });
+
     it("should return empty array when session has no cards", async () => {
       const leagueId = await seedLeague(testDb.kysely);
       const sessionId = await seedSession(testDb.kysely, {

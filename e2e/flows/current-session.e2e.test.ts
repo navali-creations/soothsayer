@@ -18,10 +18,18 @@
  * @module e2e/flows/current-session
  */
 
+import { appendFile, mkdtemp, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+
 import type { Page } from "@playwright/test";
 
 import { expect, test } from "../helpers/electron-test";
-import { callElectronAPI } from "../helpers/ipc-helpers";
+import {
+  callElectronAPI,
+  getSetting,
+  setSetting,
+} from "../helpers/ipc-helpers";
 import {
   ensurePostSetup,
   getCurrentRoute,
@@ -532,6 +540,148 @@ test.describe("Current Session", () => {
 
       // Verify the UI table renders the injected cards
       await verifyCardsInTable(page, FIVE_RARITY_CARDS);
+    });
+
+    test("should remember hidden cards in future sessions until the indefinite-hide icon is disabled", async ({
+      page,
+    }) => {
+      const cardName = "The Doctor";
+      const rememberedLabel = "Hide this card indefinitely in future sessions";
+      const forgetLabel =
+        "Stop hiding this card in future sessions (keeps it hidden this session)";
+      const row = page.getByRole("row").filter({ hasText: cardName });
+      const columnIcon = page.getByRole("img", { name: "Hide indefinitely" });
+      const directory = await mkdtemp(
+        join(tmpdir(), "soothsayer-visibility-e2e-"),
+      );
+      const logPath = join(directory, "Client.txt");
+      const previousLogPath = await getSetting<string | null>(
+        page,
+        "poe1ClientTxtPath",
+      );
+      let dropSequence = 0;
+      const openCard = async () => {
+        const before = await callElectronAPI<{ totalCount: number }>(
+          page,
+          "session",
+          "getCurrent",
+          "poe1",
+        );
+        const now = new Date();
+        const date = `${now.getFullYear()}/${String(now.getMonth() + 1).padStart(2, "0")}/${String(now.getDate()).padStart(2, "0")}`;
+        const time = `${String(now.getHours()).padStart(2, "0")}:${String(now.getMinutes()).padStart(2, "0")}:${String(now.getSeconds()).padStart(2, "0")}`;
+        const eventId = `${Date.now()}${++dropSequence}`;
+        await appendFile(
+          logPath,
+          `${date} ${time} ${eventId} cffb06dd [INFO Client 21244] : Card drawn from the deck: <divination>{${cardName}}\n`,
+          "utf8",
+        );
+        await expect
+          .poll(
+            async () =>
+              (
+                await callElectronAPI<{ totalCount: number }>(
+                  page,
+                  "session",
+                  "getCurrent",
+                  "poe1",
+                )
+              ).totalCount,
+          )
+          .toBe(before.totalCount + 1);
+      };
+      let cleanupSessionId = "current";
+      try {
+        await writeFile(logPath, "", "utf8");
+        await setSetting(page, "poe1ClientTxtPath", logPath);
+        const sessionId = await startTestSession(page);
+        cleanupSessionId = sessionId;
+        await openCard();
+        await verifyCardsInTable(page, [cardName]);
+        await expect(columnIcon).toHaveCount(0);
+        await expect(
+          row.getByRole("button", { name: rememberedLabel }),
+        ).toHaveCount(0);
+        await row
+          .getByRole("button", { name: "Click to exclude from totals" })
+          .click();
+        const remember = row.getByRole("button", { name: rememberedLabel });
+        await expect(columnIcon).toBeVisible();
+        await expect(columnIcon).toHaveClass(/size-4/);
+        await expect(remember.locator("svg")).toHaveClass(/size-4/);
+        await expect(remember).toHaveAttribute("aria-pressed", "false");
+        await expect(remember.locator("svg")).toHaveClass(
+          /text-base-content\/40/,
+        );
+        await remember.click();
+        await expect(
+          row.getByRole("button", { name: forgetLabel }),
+        ).toHaveAttribute("aria-pressed", "true");
+        await expect(
+          row.getByRole("button", { name: forgetLabel }).locator("svg"),
+        ).toHaveClass(/text-orange-400/);
+        await page.reload();
+        await waitForHydration(page);
+        await navigateTo(page, "/");
+        await expect(
+          row.getByRole("button", { name: forgetLabel }),
+        ).toHaveAttribute("aria-pressed", "true");
+
+        await stopTestSession(page);
+        const nextId = await startTestSession(page);
+        await openCard();
+        await expect(
+          row.getByRole("button", { name: "Click to include in totals" }),
+        ).toBeVisible();
+        await expect(
+          row.getByRole("button", { name: forgetLabel }),
+        ).toHaveAttribute("aria-pressed", "true");
+
+        await stopTestSession(page);
+        await navigateTo(page, `/sessions/${nextId}`);
+        await expect(columnIcon).toBeVisible();
+        await expect(
+          row.getByRole("button", { name: forgetLabel }),
+        ).toHaveAttribute("aria-pressed", "true");
+        await row.getByRole("button", { name: forgetLabel }).click();
+        await expect(
+          row.getByRole("button", { name: rememberedLabel }),
+        ).toHaveAttribute("aria-pressed", "false");
+        await expect(
+          row.getByRole("button", { name: "Click to include in totals" }),
+        ).toBeVisible();
+
+        await page.reload();
+        await waitForHydration(page);
+        await expect(
+          row.getByRole("button", { name: rememberedLabel }),
+        ).toHaveAttribute("aria-pressed", "false");
+        await startTestSession(page);
+        await navigateTo(page, "/");
+        await openCard();
+        await expect(
+          row.getByRole("button", { name: "Click to exclude from totals" }),
+        ).toBeVisible();
+        await expect(
+          row.getByRole("button", { name: rememberedLabel }),
+        ).toHaveCount(0);
+        await expect(columnIcon).toHaveCount(0);
+      } finally {
+        try {
+          await callElectronAPI(
+            page,
+            "session",
+            "updateCardPriceVisibility",
+            "poe1",
+            cleanupSessionId,
+            cardName,
+            false,
+          );
+        } finally {
+          await setSetting(page, "poe1ClientTxtPath", previousLogPath);
+          await rm(directory, { recursive: true, force: true });
+        }
+      }
     });
 
     test("should exclude cards below the threshold and restore them when cleared", async ({

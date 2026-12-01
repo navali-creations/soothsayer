@@ -1,3 +1,4 @@
+import clsx from "clsx";
 import { useMemo } from "react";
 
 import {
@@ -7,6 +8,7 @@ import {
 } from "~/renderer/components";
 import { useCurrentSession } from "~/renderer/store";
 
+import { createCurrentSessionHideIndefinitelyColumn } from "./CurrentSessionHideIndefinitelyCell/createCurrentSessionHideIndefinitelyColumn";
 import {
   createCurrentSessionChaosValueColumn,
   createCurrentSessionHidePriceColumn,
@@ -15,30 +17,39 @@ import {
 } from "./columns/columns";
 
 const CurrentSessionTable = () => {
-  const { getIsCurrentSessionActive, getSession } = useCurrentSession();
+  const { getIsCurrentSessionActive, getSession, getCardVisibilityError } =
+    useCurrentSession();
   const isCurrentSessionActive = getIsCurrentSessionActive();
   const sessionData = getSession();
+  const cardVisibilityError = getCardVisibilityError();
   const cardData = useMemo(
     () => sessionData?.cards || [],
     [sessionData?.cards],
   );
+  const hasHiddenCards = cardData.some((card) => card.price?.hidePrice);
 
   const columns = useMemo(
     () => [
       createCurrentSessionHidePriceColumn(),
+      ...(hasHiddenCards ? [createCurrentSessionHideIndefinitelyColumn()] : []),
       createCardNameColumn(),
       createCardCountColumn(),
       createCurrentSessionRatioColumn(),
       createCurrentSessionChaosValueColumn(),
       createCurrentSessionTotalValueColumn(),
     ],
-    [],
+    [hasHiddenCards],
   );
 
   return (
     <div className="card bg-base-200 shadow-xl">
       <div className="card-body">
         <h2 className="card-title">Cards Opened</h2>
+        {cardVisibilityError && (
+          <p role="alert" className="text-error text-sm">
+            {cardVisibilityError}
+          </p>
+        )}
 
         {cardData.length === 0 ? (
           <div className="text-center py-12 text-base-content/50">
@@ -54,6 +65,9 @@ const CurrentSessionTable = () => {
             <Table
               data={cardData}
               columns={columns}
+              className={clsx({
+                "[&_:is(th,td):nth-child(2)]:px-1": hasHiddenCards,
+              })}
               enableSorting={true}
               enablePagination={true}
               pageSize={20}

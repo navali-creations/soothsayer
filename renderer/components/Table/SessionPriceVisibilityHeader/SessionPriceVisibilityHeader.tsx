@@ -9,7 +9,7 @@ const SessionPriceVisibilityHeader = () => {
       content="Toggle price visibility (affects totals)"
       className="inline-flex size-6 items-center justify-center"
     >
-      <FiEye className="opacity-50" />
+      <FiEye className="size-4 shrink-0 opacity-50" />
     </Tooltip>
   );
 };

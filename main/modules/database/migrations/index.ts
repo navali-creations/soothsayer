@@ -29,6 +29,7 @@ import { migration_20261025_130000_add_card_drop_context } from "./20261025_1300
 import { migration_20261027_120000_allow_time_only_drop_context } from "./20261027_120000_allow_time_only_drop_context";
 import { migration_20261031_120000_scope_community_upload_identities } from "./20261031_120000_scope_community_upload_identities";
 import { migration_20261031_130000_reconcile_community_contributions } from "./20261031_130000_reconcile_community_contributions";
+import { migration_20261130_120000_add_card_price_preferences } from "./20261130_120000_add_card_price_preferences";
 import type { Migration } from "./Migration.interface";
 
 /**
@@ -70,6 +71,7 @@ export const migrations: Migration[] = [
   migration_20261027_120000_allow_time_only_drop_context,
   migration_20261031_120000_scope_community_upload_identities,
   migration_20261031_130000_reconcile_community_contributions,
+  migration_20261130_120000_add_card_price_preferences,
 ];
 
 export type { Migration } from "./Migration.interface";

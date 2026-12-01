@@ -548,16 +548,58 @@ export class CurrentSessionRepository {
     return rows.map(CurrentSessionMapper.toSessionCardDTO);
   }
 
-  async updateCardPriceVisibility(
+  updateCardPriceVisibility(
+    db: BetterSqlite3.Database,
     sessionId: string,
     cardName: string,
     hidePrice: boolean,
+    clearPreferenceForGame?: GameType,
+  ): void {
+    const updateVisibility = db.prepare(
+      "UPDATE session_cards SET hide_price = ? WHERE session_id = ? AND card_name = ?",
+    );
+    // Keep the shared connection's transaction synchronous so another game's
+    // raw card-drop writes cannot become part of this transaction.
+    db.transaction(() => {
+      const { changes } = updateVisibility.run(
+        hidePrice ? 1 : 0,
+        sessionId,
+        cardName,
+      );
+      if (changes !== 1) throw new Error("Card not found in session");
+      if (clearPreferenceForGame) {
+        db.prepare(
+          "DELETE FROM card_price_preferences WHERE game = ? AND card_name = ?",
+        ).run(clearPreferenceForGame, cardName);
+      }
+    })();
+  }
+
+  getIndefinitelyHiddenCards(
+    db: BetterSqlite3.Database,
+    game: GameType,
+  ): Set<string> {
+    const rows = db
+      .prepare(
+        "SELECT card_name FROM card_price_preferences WHERE game = ? AND hide_indefinitely = 1",
+      )
+      .all(game) as Array<{ card_name: string }>;
+    return new Set(rows.map((row) => row.card_name));
+  }
+
+  async setCardHiddenIndefinitely(
+    game: GameType,
+    cardName: string,
+    hidden: boolean,
   ): Promise<void> {
     await this.kysely
-      .updateTable("session_cards")
-      .set({ hide_price: hidePrice ? 1 : 0 })
-      .where("session_id", "=", sessionId)
-      .where("card_name", "=", cardName)
+      .insertInto("card_price_preferences")
+      .values({ game, card_name: cardName, hide_indefinitely: hidden ? 1 : 0 })
+      .onConflict((oc) =>
+        oc.columns(["game", "card_name"]).doUpdateSet({
+          hide_indefinitely: hidden ? 1 : 0,
+        }),
+      )
       .execute();
   }
 

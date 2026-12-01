@@ -53,6 +53,7 @@ function setupStore(overrides: any = {}) {
         priceSnapshot: { timestamp: "2024-01-01" },
       })),
       toggleCardPriceVisibility: vi.fn(),
+      getIsSavingCardVisibility: vi.fn(() => false),
       ...overrides.currentSession,
     },
     settings: {
