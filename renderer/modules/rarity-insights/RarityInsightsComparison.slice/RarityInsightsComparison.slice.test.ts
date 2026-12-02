@@ -38,7 +38,7 @@ function makeFilter(
 
 function makeStoreWithCards() {
   return createTestStore({
-    cards: {
+    rarityInsightsComparison: {
       allCards: [
         makeCard({
           id: "1",
@@ -90,6 +90,54 @@ beforeEach(() => {
 // ─── Tests ─────────────────────────────────────────────────────────────────
 
 describe("RarityInsightsComparison.slice", () => {
+  describe("catalogue loading", () => {
+    it("stores a normalized catalogue and handles query failures without replacing it", async () => {
+      const cards = [makeCard()];
+      electron.divinationCards.getAll.mockResolvedValueOnce(cards);
+      await slice().loadCards();
+      expect(slice().allCards).toEqual(cards);
+      electron.divinationCards.getAll.mockRejectedValueOnce(
+        new Error("private details"),
+      );
+      await slice().loadCards();
+      expect(slice().allCards).toEqual(cards);
+      expect(slice().isLoadingCards).toBe(false);
+      expect(slice().cardsError).toBe("Unable to load card comparison data.");
+    });
+
+    it.each([false, true])(
+      "ignores earlier game responses, including failures: %s",
+      async (rejectOld) => {
+        const earlier = Promise.withResolvers<DivinationCardDTO[]>();
+        electron.divinationCards.getAll.mockReturnValueOnce(earlier.promise);
+        const loading = slice().loadCards();
+        store.setState((s) => {
+          s.settings.selectedGame = "poe2";
+        });
+        const cards = [makeCard({ game: "poe2" })];
+        electron.divinationCards.getAll.mockResolvedValueOnce(cards);
+        await slice().loadCards();
+        if (rejectOld) earlier.reject(new Error("old error"));
+        else earlier.resolve([makeCard()]);
+        await loading;
+        expect(slice().allCards).toEqual(cards);
+        expect(slice().cardsError).toBeNull();
+        expect(slice().isLoadingCards).toBe(false);
+      },
+    );
+
+    it("does not repopulate the catalogue after resetting the comparison", async () => {
+      const earlier = Promise.withResolvers<DivinationCardDTO[]>();
+      electron.divinationCards.getAll.mockReturnValueOnce(earlier.promise);
+      const loading = slice().loadCards();
+      slice().reset();
+      earlier.resolve([makeCard()]);
+      await loading;
+      expect(slice().allCards).toEqual([]);
+      expect(slice().isLoadingCards).toBe(false);
+    });
+  });
+
   // ─── 1. Initial state ─────────────────────────────────────────────────
 
   describe("initial state", () => {

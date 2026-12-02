@@ -7,12 +7,13 @@ import CardGridItem, { getEffectiveRarity } from "./CardGridItem";
 // ─── Mocks ─────────────────────────────────────────────────────────────────
 
 vi.mock("~/renderer/components/DivinationCard/DivinationCard", () => ({
-  default: ({ card }: any) => (
+  default: ({ card, children }: any) => (
     <div
       data-testid={`card-${card.name}`}
       data-rarity={card.divinationCard.rarity}
     >
       {card.name}
+      {children}
     </div>
   ),
 }));
@@ -23,7 +24,6 @@ function renderCardGridItem(
   overrides: {
     card?: DivinationCardRow;
     raritySource?: string;
-    showAllCards?: boolean;
     gridKey?: string;
     onNavigate?: ReturnType<typeof vi.fn>;
   } = {},
@@ -31,7 +31,6 @@ function renderCardGridItem(
   const props = {
     card: overrides.card ?? makeDivinationCardRow(),
     raritySource: (overrides.raritySource ?? "poe.ninja") as any,
-    showAllCards: overrides.showAllCards ?? false,
     gridKey: overrides.gridKey ?? "test-grid",
     onNavigate: overrides.onNavigate ?? vi.fn(),
   };
@@ -111,42 +110,20 @@ describe("CardGridItem", () => {
     });
   });
 
-  describe("out-of-pool badge", () => {
-    it("shows 'Not in league pool' badge when showAllCards is true and card is not in pool", () => {
-      const card = makeDivinationCardRow({ inPool: false });
-      renderCardGridItem({ card, showAllCards: true });
-
-      expect(screen.getByText("Not in league pool")).toBeInTheDocument();
+  describe("indefinitely hidden indicator", () => {
+    it("identifies a card hidden indefinitely", () => {
+      renderCardGridItem({
+        card: makeDivinationCardRow({ hideIndefinitely: true }),
+      });
+      expect(
+        screen.getByRole("img", { name: "Hidden indefinitely" }),
+      ).toBeInTheDocument();
     });
-
-    it("does not show badge when showAllCards is false", () => {
-      const card = makeDivinationCardRow({ inPool: false });
-      renderCardGridItem({ card, showAllCards: false });
-
-      expect(screen.queryByText("Not in league pool")).not.toBeInTheDocument();
-    });
-
-    it("does not show badge when card is in pool", () => {
-      const card = makeDivinationCardRow({ inPool: true });
-      renderCardGridItem({ card, showAllCards: true });
-
-      expect(screen.queryByText("Not in league pool")).not.toBeInTheDocument();
-    });
-
-    it("applies opacity-40 class when card is out of pool", () => {
-      const card = makeDivinationCardRow({ inPool: false });
-      const { container } = renderCardGridItem({ card, showAllCards: true });
-
-      const li = container.querySelector("li");
-      expect(li).toHaveClass("opacity-40");
-    });
-
-    it("does not apply opacity-40 class when card is in pool", () => {
-      const card = makeDivinationCardRow({ inPool: true });
-      const { container } = renderCardGridItem({ card, showAllCards: true });
-
-      const li = container.querySelector("li");
-      expect(li).not.toHaveClass("opacity-40");
+    it("does not mark other cards as hidden", () => {
+      renderCardGridItem();
+      expect(
+        screen.queryByRole("img", { name: "Hidden indefinitely" }),
+      ).not.toBeInTheDocument();
     });
   });
 

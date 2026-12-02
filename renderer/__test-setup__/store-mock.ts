@@ -70,6 +70,7 @@ export function createStoreMock() {
     useLeagues: () => useBoundStore().leagues,
     useCardDetails: () => useBoundStore().cardDetails,
     useCards: () => useBoundStore().cards,
+    useCardsSelector: (selector: any) => selector(useBoundStore().cards),
     useSessions: () => useBoundStore().sessions,
     useChangelog: () => useBoundStore().changelog,
     useStatistics: () => useBoundStore().statistics,

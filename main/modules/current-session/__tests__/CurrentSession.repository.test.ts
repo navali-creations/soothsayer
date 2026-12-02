@@ -19,6 +19,57 @@ describe("CurrentSessionRepository", () => {
   );
 
   describe("indefinite card visibility", () => {
+    it("merges a config without clearing existing preferences or another game", async () => {
+      const repository = getRepository();
+      const { db, kysely } = getTestDb();
+      await seedDivinationCard(kysely, { name: "The Doctor" });
+      await seedDivinationCard(kysely, { name: "The Nurse" });
+      await repository.setCardHiddenIndefinitely("poe1", "The Doctor", true);
+      await repository.setCardHiddenIndefinitely("poe1", "The Nurse", false);
+      await repository.setCardHiddenIndefinitely("poe2", "The Nurse", true);
+
+      expect(
+        repository.importIndefinitelyHiddenCards(db, "poe1", [
+          "The Nurse",
+          "The Nurse",
+          "Unknown card",
+        ]),
+      ).toEqual({ count: 1, skipped: 1 });
+      expect(repository.getIndefinitelyHiddenCards(db, "poe1")).toEqual(
+        new Set(["The Doctor", "The Nurse"]),
+      );
+      expect(repository.getIndefinitelyHiddenCards(db, "poe2")).toEqual(
+        new Set(["The Nurse"]),
+      );
+      expect(
+        repository.importIndefinitelyHiddenCards(db, "poe1", ["The Nurse"]),
+      ).toEqual({ count: 0, skipped: 0 });
+      expect(repository.importIndefinitelyHiddenCards(db, "poe1", [])).toEqual({
+        count: 0,
+        skipped: 0,
+      });
+    });
+
+    it("rolls back the entire imported list on a failed write", async () => {
+      const repository = getRepository();
+      const { db, kysely } = getTestDb();
+      await seedDivinationCard(kysely, { name: "The Doctor" });
+      await seedDivinationCard(kysely, { name: "The Nurse" });
+      db.exec(
+        "CREATE TRIGGER fail_config_import BEFORE INSERT ON card_price_preferences WHEN NEW.card_name = 'The Nurse' BEGIN SELECT RAISE(ABORT, 'save failed'); END",
+      );
+      expect(() =>
+        repository.importIndefinitelyHiddenCards(db, "poe1", [
+          "The Doctor",
+          "The Nurse",
+        ]),
+      ).toThrow("save failed");
+      expect(repository.getIndefinitelyHiddenCards(db, "poe1")).toEqual(
+        new Set(),
+      );
+      expect(db.inTransaction).toBe(false);
+    });
+
     it("rejects a missing card before deleting its preference", async () => {
       const repository = getRepository();
       const { db, kysely } = getTestDb();

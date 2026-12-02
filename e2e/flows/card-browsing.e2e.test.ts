@@ -26,9 +26,14 @@
  * - Pagination: plain <button class="btn btn-sm"> with text "Previous", "Next", page numbers
  */
 
+import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+
 import type { Page } from "@playwright/test";
 
 import { expect, test } from "../helpers/electron-test";
+import { startSession, stopSession } from "../helpers/ipc-helpers";
 import {
   clickSidebarLink,
   ensurePostSetup,
@@ -37,7 +42,12 @@ import {
   waitForRoute,
 } from "../helpers/navigation";
 import type { SeedCardRarityOptions } from "../helpers/seed-db";
-import { seedCardRarities } from "../helpers/seed-db";
+import {
+  dbExec,
+  dbQuery,
+  seedCardRarities,
+  seedSessionPrerequisites,
+} from "../helpers/seed-db";
 
 // ─── Rarity seed data ─────────────────────────────────────────────────────────
 
@@ -115,9 +125,16 @@ async function resetCardsFilters(page: Page): Promise<void> {
       raritySelect.dispatchEvent(new Event("change", { bubbles: true }));
     }
   });
+  await page.getByRole("checkbox", { name: "Hidden only" }).uncheck();
+  await page
+    .getByRole("checkbox", { name: "Boss cards", exact: true })
+    .uncheck();
+  await page
+    .getByRole("checkbox", { name: "Disabled cards", exact: true })
+    .uncheck();
   // Wait for the card list to re-render after clearing filters
   await page
-    .locator("main ul > li")
+    .locator('ul[aria-label="Divination cards"] > li')
     .first()
     .waitFor({ state: "visible", timeout: 5_000 })
     .catch(() => {});
@@ -141,7 +158,7 @@ test.describe("Card Browsing Flow", () => {
       await resetCardsFilters(page);
       // Wait for at least one card to render instead of a hard timeout
       await page
-        .locator("main ul > li")
+        .locator('ul[aria-label="Divination cards"] > li')
         .first()
         .waitFor({ state: "visible", timeout: 10_000 });
     });
@@ -154,9 +171,261 @@ test.describe("Card Browsing Flow", () => {
       expect(pageContent).toBeTruthy();
     });
 
+    test("imports and exports indefinite filters while keeping hidden cards in the normal list", async ({
+      page,
+      app,
+    }) => {
+      const directory = await mkdtemp(
+        join(tmpdir(), "soothsayer-card-config-e2e-"),
+      );
+      const importPath = join(directory, "import.json");
+      const exportPath = join(directory, "export.json");
+      const originalPreference = await dbQuery<{ hide_indefinitely: number }>(
+        page,
+        "SELECT hide_indefinitely FROM card_price_preferences WHERE game = ? AND card_name = ?",
+        ["poe1", "Rain of Chaos"],
+      );
+      const config = {
+        format: "soothsayer-hidden-cards",
+        version: 1,
+        game: "poe1",
+        cards: ["Rain of Chaos"],
+      };
+      await writeFile(importPath, JSON.stringify(config));
+      // Intercept native dialogs in the isolated test app; exercise the real
+      // preload, IPC, file validation, database write, and renderer refresh.
+      await app.evaluate(
+        ({ dialog }, paths) => {
+          const state = globalThis as typeof globalThis & {
+            cardConfigDialogs?: {
+              open: typeof dialog.showOpenDialog;
+              save: typeof dialog.showSaveDialog;
+            };
+          };
+          state.cardConfigDialogs = {
+            open: dialog.showOpenDialog,
+            save: dialog.showSaveDialog,
+          };
+          dialog.showOpenDialog = (async () => ({
+            canceled: false,
+            filePaths: [paths.importPath],
+          })) as typeof dialog.showOpenDialog;
+          dialog.showSaveDialog = (async () => ({
+            canceled: false,
+            filePath: paths.exportPath,
+          })) as typeof dialog.showSaveDialog;
+        },
+        { importPath, exportPath },
+      );
+      try {
+        const trigger = page.getByRole("button", {
+          name: "Hidden-card config",
+        });
+        await trigger.click();
+        await page.getByRole("button", { name: "Import config" }).click();
+        await expect(
+          page.getByRole("status").filter({ hasText: "Added" }),
+        ).toBeVisible();
+        const hiddenOnly = page.getByRole("checkbox", { name: "Hidden only" });
+        await expect(hiddenOnly).not.toBeChecked();
+        await page.getByPlaceholder("Search cards...").fill("Rain of Chaos");
+        await expect(
+          page.getByRole("img", { name: "Hidden indefinitely" }),
+        ).toBeVisible();
+        await hiddenOnly.check();
+        await expect(
+          page.locator('ul[aria-label="Divination cards"] > li'),
+        ).toHaveCount(1);
+        await expect(
+          page.getByText("Rain of Chaos", { exact: true }),
+        ).toBeVisible();
+        await hiddenOnly.uncheck();
+        await page.getByPlaceholder("Search cards...").fill("");
+        await expect
+          .poll(() =>
+            page.locator('ul[aria-label="Divination cards"] > li').count(),
+          )
+          .toBeGreaterThan(1);
+        await expect(
+          page.getByRole("checkbox", { name: "Show all cards" }),
+        ).toHaveCount(0);
+        await trigger.click();
+        await page.getByRole("button", { name: "Export config" }).click();
+        await expect(
+          page.getByRole("status").filter({ hasText: "Exported" }),
+        ).toBeVisible();
+        expect(JSON.parse(await readFile(exportPath, "utf8"))).toMatchObject({
+          ...config,
+          cards: expect.arrayContaining(["Rain of Chaos"]),
+        });
+      } finally {
+        try {
+          await dbExec(
+            page,
+            "DELETE FROM card_price_preferences WHERE game = ? AND card_name = ?",
+            ["poe1", "Rain of Chaos"],
+          );
+          if (originalPreference[0])
+            await dbExec(
+              page,
+              "INSERT INTO card_price_preferences (game, card_name, hide_indefinitely) VALUES (?, ?, ?)",
+              [
+                "poe1",
+                "Rain of Chaos",
+                originalPreference[0].hide_indefinitely,
+              ],
+            );
+          // Refresh the main-process cache after restoring the test preference.
+          await writeFile(importPath, JSON.stringify({ ...config, cards: [] }));
+          await page.evaluate(() =>
+            window.electron.session.importCardFilterConfig("poe1"),
+          );
+        } finally {
+          try {
+            await app.evaluate(({ dialog }) => {
+              const state = globalThis as typeof globalThis & {
+                cardConfigDialogs?: {
+                  open: typeof dialog.showOpenDialog;
+                  save: typeof dialog.showSaveDialog;
+                };
+              };
+              if (state.cardConfigDialogs) {
+                dialog.showOpenDialog = state.cardConfigDialogs.open;
+                dialog.showSaveDialog = state.cardConfigDialogs.save;
+              }
+              delete state.cardConfigDialogs;
+            });
+          } finally {
+            await rm(directory, { recursive: true, force: true });
+          }
+        }
+      }
+    });
+
+    test("disables imports until the current session finishes", async ({
+      page,
+    }) => {
+      await seedSessionPrerequisites(page);
+      await startSession(page, "poe1", "Standard");
+      try {
+        const trigger = page.getByRole("button", {
+          name: "Hidden-card config",
+        });
+        await trigger.click();
+        await expect(
+          page.getByRole("button", { name: "Import config" }),
+        ).toBeDisabled();
+        await expect(
+          page.getByRole("button", { name: "Export config" }),
+        ).toBeEnabled();
+        expect(
+          await page.evaluate(() =>
+            window.electron.session.importCardFilterConfig("poe1"),
+          ),
+        ).toEqual({
+          success: false,
+          error: "Finish the current session before importing hidden cards.",
+        });
+        await stopSession(page, "poe1");
+        await expect(
+          page.getByRole("button", { name: "Import config" }),
+        ).toBeEnabled();
+        await page.keyboard.press("Escape");
+      } finally {
+        await stopSession(page, "poe1");
+      }
+    });
+
+    test("opens the config actions after the rarity filter and dismisses with Escape", async ({
+      page,
+    }) => {
+      const trigger = page.getByRole("button", { name: "Hidden-card config" });
+      await expect(
+        page.getByRole("combobox", { name: "Card rarity" }),
+      ).toBeVisible();
+      await trigger.click();
+      await expect(
+        page.getByRole("button", { name: "Export config" }),
+      ).toBeVisible();
+      await expect(
+        page.getByRole("button", { name: "Import config" }),
+      ).toBeVisible();
+      await expect(
+        page.getByText("Hide imported cards indefinitely"),
+      ).toBeVisible();
+      await page.keyboard.press("Escape");
+      await expect(
+        page.getByRole("button", { name: "Import config" }),
+      ).not.toBeVisible();
+      await expect(trigger).toBeFocused();
+    });
+
+    test("narrows to selected card categories and explains each filter", async ({
+      page,
+    }) => {
+      const cards = await page.evaluate(() =>
+        window.electron.divinationCards.getAll("poe1", false),
+      );
+      const bossFilter = page.getByRole("checkbox", {
+        name: "Boss cards",
+        exact: true,
+      });
+      const disabledFilter = page.getByRole("checkbox", {
+        name: "Disabled cards",
+        exact: true,
+      });
+      await bossFilter.hover();
+      await expect(
+        page.getByRole("tooltip", {
+          name: "Show boss-exclusive cards, which do not drop from Stacked Decks.",
+        }),
+      ).toBeVisible();
+      await disabledFilter.hover();
+      await expect(
+        page.getByRole("tooltip", {
+          name: "Show cards that are currently drop-disabled and unavailable in the game.",
+        }),
+      ).toBeVisible();
+
+      await bossFilter.check();
+      const bossCount = cards.filter(
+        (card) => card.inPool && card.fromBoss,
+      ).length;
+      await expect(
+        page.getByText(`${bossCount} of ${cards.length} cards`, {
+          exact: true,
+        }),
+      ).toBeVisible();
+      await disabledFilter.check();
+      const combinedCount = cards.filter(
+        (card) => card.inPool && (card.fromBoss || card.isDisabled),
+      ).length;
+      await expect(
+        page.getByText(`${combinedCount} of ${cards.length} cards`, {
+          exact: true,
+        }),
+      ).toBeVisible();
+      await bossFilter.uncheck();
+      const disabledCount = cards.filter(
+        (card) => card.inPool && card.isDisabled,
+      ).length;
+      await expect(
+        page.getByText(`${disabledCount} of ${cards.length} cards`, {
+          exact: true,
+        }),
+      ).toBeVisible();
+      await disabledFilter.uncheck();
+      const defaultCount = cards.filter((card) => card.inPool).length;
+      await expect(
+        page.getByText(`${defaultCount} of ${cards.length} cards`, {
+          exact: true,
+        }),
+      ).toBeVisible();
+    });
+
     test("should display card items in the grid", async ({ page }) => {
       // Cards are rendered as <li> elements inside a <ul>
-      const cardItems = page.locator("main ul > li");
+      const cardItems = page.locator('ul[aria-label="Divination cards"] > li');
       const count = await cardItems.count();
       expect(
         count,
@@ -190,7 +459,7 @@ test.describe("Card Browsing Flow", () => {
       await resetCardsFilters(page);
       // Wait for at least one card to render
       await page
-        .locator("main ul > li")
+        .locator('ul[aria-label="Divination cards"] > li')
         .first()
         .waitFor({ state: "visible", timeout: 10_000 });
     });
@@ -206,7 +475,9 @@ test.describe("Card Browsing Flow", () => {
       });
 
       // Count cards before search
-      const countBefore = await page.locator("main ul > li").count();
+      const countBefore = await page
+        .locator('ul[aria-label="Divination cards"] > li')
+        .count();
 
       // Type a search query — "Doctor" is a well-known card
       // Capture content before search to detect change after debounce
@@ -230,7 +501,9 @@ test.describe("Card Browsing Flow", () => {
 
       // If we had cards before, the filtered count should be different (fewer)
       if (countBefore > 1) {
-        const countAfter = await page.locator("main ul > li").count();
+        const countAfter = await page
+          .locator('ul[aria-label="Divination cards"] > li')
+          .count();
         expect(
           countAfter,
           "Filtered results should be fewer than unfiltered",
@@ -249,7 +522,9 @@ test.describe("Card Browsing Flow", () => {
       });
 
       // Count cards before any interaction
-      const countBefore = await page.locator("main ul > li").count();
+      const countBefore = await page
+        .locator('ul[aria-label="Divination cards"] > li')
+        .count();
 
       // Type a search query
       const contentBeforeSearch = await page.locator("main").textContent();
@@ -276,7 +551,9 @@ test.describe("Card Browsing Flow", () => {
         .not.toBe(contentBeforeClear);
 
       // The page should show full list again
-      const countAfterClear = await page.locator("main ul > li").count();
+      const countAfterClear = await page
+        .locator('ul[aria-label="Divination cards"] > li')
+        .count();
       expect(
         countAfterClear,
         "Card count should be restored after clearing search",
@@ -312,7 +589,9 @@ test.describe("Card Browsing Flow", () => {
       await expect(mainContent).toBeVisible();
 
       // Should have zero card items
-      const cardCount = await page.locator("main ul > li").count();
+      const cardCount = await page
+        .locator('ul[aria-label="Divination cards"] > li')
+        .count();
       expect(cardCount, "No cards should match a nonsense query").toBe(0);
     });
   });
@@ -325,7 +604,7 @@ test.describe("Card Browsing Flow", () => {
       await resetCardsFilters(page);
       // Wait for at least one card to render
       await page
-        .locator("main ul > li")
+        .locator('ul[aria-label="Divination cards"] > li')
         .first()
         .waitFor({ state: "visible", timeout: 10_000 });
     });
@@ -355,7 +634,9 @@ test.describe("Card Browsing Flow", () => {
       ).toBeVisible({ timeout: 5_000 });
 
       // Count cards before filtering
-      const countBefore = await page.locator("main ul > li").count();
+      const countBefore = await page
+        .locator('ul[aria-label="Divination cards"] > li')
+        .count();
       expect(
         countBefore,
         "Should have cards loaded before filtering",
@@ -378,7 +659,9 @@ test.describe("Card Browsing Flow", () => {
       await expect(mainContent).toBeVisible();
 
       // The count should have changed (fewer cards when filtering to one rarity)
-      const countAfter = await page.locator("main ul > li").count();
+      const countAfter = await page
+        .locator('ul[aria-label="Divination cards"] > li')
+        .count();
       // With a Rare filter, we should still get some results but fewer than all
       if (countBefore > 1) {
         expect(
@@ -399,7 +682,9 @@ test.describe("Card Browsing Flow", () => {
         })
         .not.toBe(contentBeforeReset);
 
-      const countAfterReset = await page.locator("main ul > li").count();
+      const countAfterReset = await page
+        .locator('ul[aria-label="Divination cards"] > li')
+        .count();
       expect(
         countAfterReset,
         "Resetting rarity filter should restore original count",
@@ -418,7 +703,9 @@ test.describe("Card Browsing Flow", () => {
       ).toBeVisible({ timeout: 5_000 });
 
       // Get the baseline count with "All Rarities"
-      const countAll = await page.locator("main ul > li").count();
+      const countAll = await page
+        .locator('ul[aria-label="Divination cards"] > li')
+        .count();
       expect(
         countAll,
         "Should have cards loaded before filtering",
@@ -449,7 +736,9 @@ test.describe("Card Browsing Flow", () => {
         await expect(mainContent).toBeVisible();
 
         // The count should differ from the "All Rarities" count
-        const countFiltered = await page.locator("main ul > li").count();
+        const countFiltered = await page
+          .locator('ul[aria-label="Divination cards"] > li')
+          .count();
         if (countAll > 1) {
           expect(
             countFiltered,
@@ -468,7 +757,9 @@ test.describe("Card Browsing Flow", () => {
           })
           .not.toBe(contentBeforeReset);
 
-        const countAfterReset = await page.locator("main ul > li").count();
+        const countAfterReset = await page
+          .locator('ul[aria-label="Divination cards"] > li')
+          .count();
         expect(
           countAfterReset,
           `Resetting filter after "${option.label}" should restore original count`,
@@ -548,7 +839,7 @@ test.describe("Card Browsing Flow", () => {
 
       // Verify cards are still rendered
       await page
-        .locator("main ul > li")
+        .locator('ul[aria-label="Divination cards"] > li')
         .first()
         .waitFor({ state: "visible", timeout: 5_000 });
 
@@ -585,7 +876,7 @@ test.describe("Card Browsing Flow", () => {
 
       // Verify cards are still rendered after restoration
       await page
-        .locator("main ul > li")
+        .locator('ul[aria-label="Divination cards"] > li')
         .first()
         .waitFor({ state: "visible", timeout: 5_000 });
     });
@@ -599,7 +890,7 @@ test.describe("Card Browsing Flow", () => {
       await resetCardsFilters(page);
       // Wait for at least one card to render
       await page
-        .locator("main ul > li")
+        .locator('ul[aria-label="Divination cards"] > li')
         .first()
         .waitFor({ state: "visible", timeout: 10_000 });
     });
@@ -616,7 +907,9 @@ test.describe("Card Browsing Flow", () => {
       // With ~450 cards in the dataset, pagination should definitely be visible
       await nextButton.waitFor({ state: "visible", timeout: 5_000 });
 
-      const cardCount = await page.locator("main ul > li").count();
+      const cardCount = await page
+        .locator('ul[aria-label="Divination cards"] > li')
+        .count();
       expect(
         cardCount,
         "Pagination should be visible with 450+ cards in the dataset",
@@ -646,7 +939,7 @@ test.describe("Card Browsing Flow", () => {
 
       // Remember the first card's text content before navigating
       const firstCardTextBefore = await page
-        .locator("main ul > li")
+        .locator('ul[aria-label="Divination cards"] > li')
         .first()
         .textContent();
 
@@ -654,15 +947,22 @@ test.describe("Card Browsing Flow", () => {
 
       // Wait for page content to change after pagination click
       await expect
-        .poll(async () => page.locator("main ul > li").first().textContent(), {
-          timeout: 10_000,
-          intervals: [100, 200, 500, 1_000],
-        })
+        .poll(
+          async () =>
+            page
+              .locator('ul[aria-label="Divination cards"] > li')
+              .first()
+              .textContent(),
+          {
+            timeout: 10_000,
+            intervals: [100, 200, 500, 1_000],
+          },
+        )
         .not.toBe(firstCardTextBefore);
 
       // Content should have changed — different set of cards on page 2
       const firstCardTextAfter = await page
-        .locator("main ul > li")
+        .locator('ul[aria-label="Divination cards"] > li')
         .first()
         .textContent();
       expect(
@@ -688,7 +988,7 @@ test.describe("Card Browsing Flow", () => {
       await resetCardsFilters(page);
       // Wait for at least one card to render
       await page
-        .locator("ul > li")
+        .locator('ul[aria-label="Divination cards"] > li')
         .first()
         .waitFor({ state: "visible", timeout: 10_000 });
 
@@ -715,7 +1015,7 @@ test.describe("Card Browsing Flow", () => {
 
       // Click on a card in the filtered results to navigate to details
       const firstCardClickable = page
-        .locator("main ul > li")
+        .locator('ul[aria-label="Divination cards"] > li')
         .first()
         .locator(".cursor-pointer")
         .first();

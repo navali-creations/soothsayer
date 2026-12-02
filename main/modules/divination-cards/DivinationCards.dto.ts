@@ -28,6 +28,41 @@ export interface DivinationCardSearchDTO {
   total: number;
 }
 
+export type DivinationCardsSortField = "name" | "rarity" | "stackSize";
+export type DivinationCardsSortDirection = "asc" | "desc";
+
+export interface DivinationCardsPageOptionsDTO {
+  searchQuery: string;
+  rarityFilter: Rarity | "all";
+  bossOnly: boolean;
+  disabledOnly: boolean;
+  hiddenOnly: boolean;
+  sortField: DivinationCardsSortField;
+  sortDirection: DivinationCardsSortDirection;
+  currentPage: number;
+  pageSize: number;
+}
+
+export interface DivinationCardPageRowDTO extends DivinationCardDTO {
+  hideIndefinitely: boolean;
+}
+
+export interface DivinationCardsPageDTO {
+  cards: DivinationCardPageRowDTO[];
+  totalCards: number;
+  filteredCount: number;
+  currentPage: number;
+  totalPages: number;
+}
+
+export type DivinationCardsPageResultDTO =
+  | ({ success: true } & DivinationCardsPageDTO)
+  | { success: false; error: string };
+
+export type DivinationCardsResultDTO =
+  | DivinationCardDTO[]
+  | { success: false; error: string };
+
 export interface DivinationCardStatsDTO {
   game: "poe1" | "poe2";
   totalCards: number;

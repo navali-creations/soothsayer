@@ -143,7 +143,7 @@ describe("ExportSettingsCard", () => {
     await user.click(folderButton);
 
     expect(window.electron.selectFile).toHaveBeenCalledWith({
-      title: "Select CSV Export Folder",
+      title: "Select Export Folder",
       properties: ["openDirectory"],
     });
   });

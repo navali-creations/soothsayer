@@ -220,6 +220,9 @@ test.describe("Settings – Cards (Data)", () => {
 
       // Should show descriptive help text
       await expect(
+        card.getByText("Default folder for CSV and JSON exports"),
+      ).toBeVisible();
+      await expect(
         card.getByText(/save dialog will open to this folder/i),
       ).toBeVisible();
     });

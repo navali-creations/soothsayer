@@ -1,4 +1,4 @@
-import { FiDownload } from "react-icons/fi";
+import { FiUpload } from "react-icons/fi";
 
 import { BackButton, Button, Flex } from "~/renderer/components";
 
@@ -13,7 +13,7 @@ const SessionDetailsActions = ({ onExportCsv }: SessionDetailsActionsProps) => {
 
       {onExportCsv && (
         <Button variant="primary" onClick={onExportCsv} size="sm">
-          Export CSV <FiDownload />
+          Export CSV <FiUpload aria-hidden="true" />
         </Button>
       )}
     </Flex>

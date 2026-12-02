@@ -16,7 +16,7 @@ const RarityInsightsToolbarBeacon = (props: PopoverComponentProps) => {
             <span className="text-accent mt-0.5">•</span>
             <span>
               <strong className="text-base-content inline-flex items-center gap-1">
-                <GiCrownedSkull className="w-3.5 h-3.5 text-warning/70" />
+                <GiCrownedSkull className="w-3.5 h-3.5 text-teal-400" />
                 Include boss cards
               </strong>{" "}
               — toggle to show or hide cards that only drop from bosses and

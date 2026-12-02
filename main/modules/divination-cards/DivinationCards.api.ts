@@ -7,17 +7,40 @@ import type {
   DivinationCardDTO,
   DivinationCardSearchDTO,
   DivinationCardStatsDTO,
+  DivinationCardsPageDTO,
+  DivinationCardsPageOptionsDTO,
+  DivinationCardsPageResultDTO,
+  DivinationCardsResultDTO,
 } from "./DivinationCards.dto";
 
 export const DivinationCardsApi = {
+  getPage: async (
+    game: "poe1" | "poe2",
+    options: DivinationCardsPageOptionsDTO,
+  ): Promise<DivinationCardsPageDTO> => {
+    const result: DivinationCardsPageResultDTO = await ipcRenderer.invoke(
+      DivinationCardsChannel.GetPage,
+      game,
+      options,
+    );
+    if (!result.success) throw new Error(result.error);
+    const { success: _, ...page } = result;
+    return page;
+  },
   /**
    * Get all divination cards for a game
    */
-  getAll: (
+  getAll: async (
     game: "poe1" | "poe2",
     onlyInPool?: boolean,
   ): Promise<DivinationCardDTO[]> => {
-    return ipcRenderer.invoke(DivinationCardsChannel.GetAll, game, onlyInPool);
+    const result: DivinationCardsResultDTO = await ipcRenderer.invoke(
+      DivinationCardsChannel.GetAll,
+      game,
+      onlyInPool,
+    );
+    if (!Array.isArray(result)) throw new Error(result.error);
+    return result;
   },
 
   /**

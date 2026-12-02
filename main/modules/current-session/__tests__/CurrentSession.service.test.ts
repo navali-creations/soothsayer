@@ -1,13 +1,18 @@
+import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+
+import { BrowserWindow, dialog } from "electron";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import {
   createDatabaseServiceMock,
   createDataStoreServiceMock,
-  createElectronMock,
   createIpcValidationMock,
   createPerformanceLoggerMock,
   createSettingsStoreMock,
   createSnapshotServiceMock,
+  getIpcHandler,
 } from "~/main/modules/__test-utils__/mock-factories";
 import { resetSingleton } from "~/main/modules/__test-utils__/singleton-helper";
 
@@ -89,14 +94,22 @@ const {
 }));
 
 // ─── Mock Electron before any imports that use it ────────────────────────────
-vi.mock("electron", () =>
-  createElectronMock({
+vi.mock("electron", async () => {
+  const { createElectronMock } = await import(
+    "~/main/modules/__test-utils__/mock-factories"
+  );
+  const mock = createElectronMock({
     mockIpcHandle,
     mockPowerMonitorOn,
     mockWebContentsSend,
     mockGetAllWindows,
-  }),
-);
+  });
+  return {
+    ...mock,
+    BrowserWindow: { ...mock.BrowserWindow, fromWebContents: vi.fn() },
+    dialog: { ...mock.dialog, showOpenDialog: vi.fn() },
+  };
+});
 
 // ─── Mock crypto for deterministic UUIDs ─────────────────────────────────────
 let uuidCounter = 0;
@@ -2030,6 +2043,154 @@ describe("CurrentSessionService", () => {
   });
 
   describe("indefinite card visibility", () => {
+    it("round-trips persisted rules through the registered import and export handlers", async () => {
+      const directory = await mkdtemp(
+        join(tmpdir(), "soothsayer-card-filter-wiring-"),
+      );
+      const importPath = join(directory, "import.json");
+      const exportPath = join(directory, "export.json");
+      const config = {
+        format: "soothsayer-hidden-cards",
+        version: 1,
+        game: "poe1",
+        cards: ["Rain of Chaos"],
+      };
+      try {
+        await seedDivinationCard(testDb.kysely, { name: "Rain of Chaos" });
+        await writeFile(importPath, JSON.stringify(config));
+        mockSettingsGet.mockResolvedValue(directory);
+        vi.mocked(BrowserWindow.fromWebContents).mockReturnValue(
+          mockMainWindow as unknown as BrowserWindow,
+        );
+        vi.mocked(dialog.showOpenDialog).mockResolvedValue({
+          canceled: false,
+          filePaths: [importPath],
+        });
+        vi.mocked(dialog.showSaveDialog).mockResolvedValue({
+          canceled: false,
+          filePath: exportPath,
+        });
+        const event = { sender: { id: 1 } };
+        expect(
+          await getIpcHandler(
+            mockIpcHandle,
+            CurrentSessionChannel.ImportCardFilterConfig,
+          )(event, "poe1"),
+        ).toEqual({ success: true, count: 1, skipped: 0 });
+        expect(
+          testDb.db
+            .prepare(
+              "SELECT hide_indefinitely FROM card_price_preferences WHERE game = ? AND card_name = ?",
+            )
+            .get("poe1", "Rain of Chaos"),
+        ).toEqual({ hide_indefinitely: 1 });
+        expect(
+          await getIpcHandler(
+            mockIpcHandle,
+            CurrentSessionChannel.ExportCardFilterConfig,
+          )(event, "poe1"),
+        ).toEqual({ success: true, count: 1, skipped: 0 });
+        expect(JSON.parse(await readFile(exportPath, "utf8"))).toEqual(config);
+        expect(mockSettingsGet).toHaveBeenCalledWith("csvExportPath");
+        expect(dialog.showSaveDialog).toHaveBeenCalledWith(
+          mockMainWindow,
+          expect.objectContaining({
+            defaultPath: join(directory, "soothsayer-poe1-hidden-cards.json"),
+          }),
+        );
+      } finally {
+        vi.mocked(BrowserWindow.fromWebContents).mockReset();
+        vi.mocked(dialog.showOpenDialog).mockReset();
+        vi.mocked(dialog.showSaveDialog).mockReset();
+        await rm(directory, { recursive: true, force: true });
+      }
+    });
+
+    it("rejects imports through IPC while tracking without opening a picker", async () => {
+      await service.startSession("poe1", "Settlers");
+      const handler = getIpcHandler(
+        mockIpcHandle,
+        CurrentSessionChannel.ImportCardFilterConfig,
+      );
+      expect(await handler({ sender: { id: 1 } }, "poe1")).toEqual({
+        success: false,
+        error: "Finish the current session before importing hidden cards.",
+      });
+      expect(dialog.showOpenDialog).not.toHaveBeenCalled();
+    });
+
+    it("keeps imports disabled through IPC until session cleanup finishes", async () => {
+      await service.startSession("poe1", "Settlers");
+      const cleanupStarted = Promise.withResolvers<void>();
+      const finishCleanup = Promise.withResolvers<void>();
+      const cleanup = vi
+        .spyOn(service as any, "stopAppPerformanceDiagnosticsForSession")
+        .mockImplementationOnce(async () => {
+          cleanupStarted.resolve();
+          await finishCleanup.promise;
+        });
+      const stopping = service.stopSession("poe1");
+      try {
+        await cleanupStarted.promise;
+        expect(service.isSessionActive("poe1")).toBe(false);
+        const handler = getIpcHandler(
+          mockIpcHandle,
+          CurrentSessionChannel.ImportCardFilterConfig,
+        );
+        expect(await handler({ sender: { id: 1 } }, "poe1")).toEqual({
+          success: false,
+          error: "Finish the current session before importing hidden cards.",
+        });
+        expect(dialog.showOpenDialog).not.toHaveBeenCalled();
+      } finally {
+        finishCleanup.resolve();
+        await stopping;
+        cleanup.mockRestore();
+      }
+    });
+
+    it("checks for an active session after a queued session start finishes", async () => {
+      await seedDivinationCard(testDb.kysely, { name: "Rain of Chaos" });
+      const starting = service.startSession("poe1", "Settlers");
+      const importing = expect(
+        service.importIndefinitelyHiddenCards("poe1", ["Rain of Chaos"]),
+      ).rejects.toThrow("Finish the current session");
+      await Promise.all([starting, importing]);
+      expect(service.isSessionActive("poe1")).toBe(true);
+      expect(
+        testDb.db
+          .prepare("SELECT * FROM card_price_preferences WHERE game = ?")
+          .all("poe1"),
+      ).toEqual([]);
+    });
+
+    it("rejects imports during a session and applies them after it ends", async () => {
+      await seedDivinationCard(testDb.kysely, { name: "Rain of Chaos" });
+      await service.startSession("poe1", "Settlers");
+      await expect(
+        service.importIndefinitelyHiddenCards("poe1", ["Rain of Chaos"]),
+      ).rejects.toThrow("Finish the current session");
+      expect(
+        testDb.db
+          .prepare("SELECT * FROM card_price_preferences WHERE game = ?")
+          .all("poe1"),
+      ).toEqual([]);
+      await service.stopSession("poe1");
+      expect(
+        await service.importIndefinitelyHiddenCards("poe1", ["Rain of Chaos"]),
+      ).toEqual({ count: 1, skipped: 0 });
+      await service.startSession("poe1", "Settlers");
+      await service.addCard(
+        "poe1",
+        "Settlers",
+        "Rain of Chaos",
+        "next-session-config",
+      );
+      expect((await service.getCurrentSession("poe1"))?.cards[0]).toMatchObject(
+        { hideIndefinitely: true, price: { hidePrice: true } },
+      );
+    });
+
     const cardName = "Rain of Chaos";
     const prepareHiddenCard = async () => {
       await service.startSession("poe1", "Settlers");

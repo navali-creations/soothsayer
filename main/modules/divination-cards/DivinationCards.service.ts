@@ -17,17 +17,25 @@ import {
   assertCardName,
   assertGameType,
   assertInteger,
+  assertTrustedSender,
   handleValidationError,
+  IpcValidationError,
 } from "~/main/utils/ipc-validation";
 import { resolvePoe1CardsJsonPath } from "~/main/utils/resolve-poe1-package-path";
 import { weightToDropRarity } from "~/main/utils/weight-to-rarity";
 import type { Confidence, Rarity } from "~/types/data-stores";
 
 import { DivinationCardsChannel } from "./DivinationCards.channels";
+import {
+  parseCardsPageOptions,
+  prepareCardsPage,
+} from "./DivinationCards.compute";
 import type {
   DivinationCardDTO,
   DivinationCardSearchDTO,
   DivinationCardStatsDTO,
+  DivinationCardsPageResultDTO,
+  DivinationCardsResultDTO,
 } from "./DivinationCards.dto";
 import { DivinationCardsRepository } from "./DivinationCards.repository";
 
@@ -373,12 +381,54 @@ class DivinationCardsService {
    */
   private setupIpcHandlers(): void {
     ipcMain.handle(
+      DivinationCardsChannel.GetPage,
+      async (
+        event,
+        game: "poe1" | "poe2",
+        input: unknown,
+      ): Promise<DivinationCardsPageResultDTO> => {
+        const channel = DivinationCardsChannel.GetPage;
+        try {
+          assertTrustedSender(event, channel);
+          assertGameType(game, channel);
+          const options = parseCardsPageOptions(input, channel);
+          const leagueKey =
+            game === "poe1"
+              ? SettingsKey.SelectedPoe1League
+              : SettingsKey.SelectedPoe2League;
+          const league = await this.settingsStore.get(leagueKey);
+          const filterId = await this.getSelectedFilterId();
+          const raritySource = await this.settingsStore.get(
+            SettingsKey.RaritySource,
+          );
+          const [cards, hiddenNames] = await Promise.all([
+            this.repository.getAllByGame(
+              game,
+              league || undefined,
+              filterId,
+              false,
+            ),
+            this.repository.getHiddenCardNames(game),
+          ]);
+          return {
+            success: true,
+            ...prepareCardsPage(cards, hiddenNames, raritySource, options),
+          };
+        } catch (error) {
+          if (error instanceof IpcValidationError)
+            return handleValidationError(error, channel);
+          this.logger.error("Unable to prepare cards page");
+          return { success: false, error: "Unable to load cards" };
+        }
+      },
+    );
+    ipcMain.handle(
       DivinationCardsChannel.GetAll,
       async (
         _event,
         game: "poe1" | "poe2",
         onlyInPool?: boolean,
-      ): Promise<DivinationCardDTO[] | { success: false; error: string }> => {
+      ): Promise<DivinationCardsResultDTO> => {
         try {
           assertGameType(game, DivinationCardsChannel.GetAll);
           const leagueKey =
@@ -388,14 +438,17 @@ class DivinationCardsService {
           const league = await this.settingsStore.get(leagueKey);
           const filterId = await this.getSelectedFilterId();
 
-          return this.repository.getAllByGame(
+          return await this.repository.getAllByGame(
             game,
             league || undefined,
             filterId,
             onlyInPool ?? false,
           );
         } catch (error) {
-          return handleValidationError(error, DivinationCardsChannel.GetAll);
+          if (error instanceof IpcValidationError)
+            return handleValidationError(error, DivinationCardsChannel.GetAll);
+          this.logger.error("Unable to load card catalogue");
+          return { success: false, error: "Unable to load cards" };
         }
       },
     );

@@ -1,4 +1,3 @@
-import clsx from "clsx";
 import { memo, useCallback, useMemo } from "react";
 
 import DivinationCard from "~/renderer/components/DivinationCard/DivinationCard";
@@ -7,13 +6,13 @@ import { toCardMetadata } from "~/renderer/utils/to-card-metadata";
 import type { CardEntry, RaritySource } from "~/types/data-stores";
 
 import type { DivinationCardRow } from "../../Cards.types";
+import { CardHiddenIndicator } from "../CardHiddenIndicator/CardHiddenIndicator";
 
 export { getEffectiveRarity } from "~/renderer/utils/get-effective-rarity";
 
 export interface CardGridItemProps {
   card: DivinationCardRow;
   raritySource: RaritySource;
-  showAllCards: boolean;
   gridKey: string;
   onNavigate: (cardName: string) => void;
 }
@@ -27,7 +26,6 @@ export interface CardGridItemProps {
 const CardGridItem = memo(function CardGridItem({
   card,
   raritySource,
-  showAllCards,
   gridKey,
   onNavigate,
 }: CardGridItemProps) {
@@ -47,27 +45,19 @@ const CardGridItem = memo(function CardGridItem({
     onNavigate(card.name);
   }, [card.name, onNavigate]);
 
-  const isOutOfPool = showAllCards && !card.inPool;
-
   return (
     <li
       key={`${gridKey}-${card.id}`}
-      className={clsx(
-        "flex flex-col items-center gap-2 animation-stagger relative",
-        isOutOfPool && "opacity-40",
-      )}
+      className="flex flex-col items-center gap-2 animation-stagger relative"
     >
-      {isOutOfPool && (
-        <span className="badge badge-sm badge-ghost absolute top-0 z-10 whitespace-nowrap">
-          Not in league pool
-        </span>
-      )}
       <div
         className="w-full flex justify-center cursor-pointer"
         onClick={handleClick}
       >
         <div className="scale-70 origin-top -mb-36">
-          <DivinationCard card={cardEntry} />
+          <DivinationCard card={cardEntry}>
+            <CardHiddenIndicator hidden={card.hideIndefinitely} />
+          </DivinationCard>
         </div>
       </div>
     </li>

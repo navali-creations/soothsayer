@@ -1,5 +1,17 @@
 import type { GameType, KnownRarity, Rarity } from "../../../types/data-stores";
 
+export const HIDDEN_CARD_IMPORT_BLOCKED =
+  "Finish the current session before importing hidden cards.";
+
+export interface CardFilterImportSummaryDTO {
+  count: number;
+  skipped: number;
+}
+
+export type CardFilterTransferResultDTO =
+  | ({ success: true } & CardFilterImportSummaryDTO)
+  | { success: false; canceled?: boolean; error?: string };
+
 /**
  * Data Transfer Objects for CurrentSession module
  * These represent data as used by the application layer

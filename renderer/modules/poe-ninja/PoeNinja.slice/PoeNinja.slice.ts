@@ -320,7 +320,10 @@ export const createPoeNinjaSlice: StateCreator<
         );
 
         // Reload cards so the table reflects updated rarities
-        await get().cards.loadCards({ force: true });
+        await Promise.all([
+          get().cards.loadCards({ force: true }),
+          get().rarityInsightsComparison.loadCards(),
+        ]);
       } catch (error) {
         console.error("[PoeNinjaSlice] Failed to refresh prices:", error);
         set(

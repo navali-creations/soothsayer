@@ -125,6 +125,7 @@ function makeFilter(overrides: Record<string, any> = {}) {
 function createMockStoreState(overrides: Record<string, any> = {}) {
   return {
     rarityInsightsComparison: {
+      allCards: overrides.catalogue?.allCards ?? [makeCard()],
       priorityPoeNinjaRarity: null,
       priorityPlRarity: null,
       tableSorting: [],
@@ -152,10 +153,6 @@ function createMockStoreState(overrides: Record<string, any> = {}) {
       includeBossCards: true,
       updateFilterCardRarity: vi.fn(),
       ...overrides.rarityInsightsComparison,
-    },
-    cards: {
-      allCards: [makeCard()],
-      ...overrides.cards,
     },
     rarityInsights: {
       activeFilterTheme: null,
@@ -203,7 +200,7 @@ describe("ComparisonTable", () => {
     });
 
     it("renders with empty cards list", () => {
-      setupStore({ cards: { allCards: [] } });
+      setupStore({ catalogue: { allCards: [] } });
       renderWithProviders(<ComparisonTable />);
 
       expect(
@@ -231,7 +228,7 @@ describe("ComparisonTable", () => {
   describe("display rows", () => {
     it("includes cards that have data", () => {
       setupStore({
-        cards: {
+        catalogue: {
           allCards: [
             makeCard({ id: "1", name: "The Doctor", rarity: 1 }),
             makeCard({ id: "2", name: "The Nurse", rarity: 2 }),
@@ -247,7 +244,7 @@ describe("ComparisonTable", () => {
     it("filters boss cards when includeBossCards is false", () => {
       setupStore({
         rarityInsightsComparison: { includeBossCards: false },
-        cards: {
+        catalogue: {
           allCards: [
             makeCard({ id: "1", name: "The Doctor", fromBoss: false }),
             makeCard({ id: "2", name: "Boss Card", fromBoss: true }),
@@ -263,7 +260,7 @@ describe("ComparisonTable", () => {
     it("shows all cards including boss cards when includeBossCards is true", () => {
       setupStore({
         rarityInsightsComparison: { includeBossCards: true },
-        cards: {
+        catalogue: {
           allCards: [
             makeCard({ id: "1", name: "The Doctor", fromBoss: false }),
             makeCard({ id: "2", name: "Boss Card", fromBoss: true }),
@@ -298,7 +295,7 @@ describe("ComparisonTable", () => {
           selectedFilters: ["f1"],
           parsedResults,
         },
-        cards: {
+        catalogue: {
           allCards: [
             makeCard({ id: "1", name: "Same Card", rarity: 3 }),
             makeCard({ id: "2", name: "Diff Card", rarity: 3 }),
@@ -491,7 +488,7 @@ describe("ComparisonTable", () => {
 
     it("works with globalFilter prop", () => {
       setupStore({
-        cards: {
+        catalogue: {
           allCards: [
             makeCard({ id: "1", name: "The Doctor" }),
             makeCard({ id: "2", name: "The Nurse" }),
@@ -505,7 +502,7 @@ describe("ComparisonTable", () => {
 
     it("handles null prohibitedLibraryRarity on cards", () => {
       setupStore({
-        cards: {
+        catalogue: {
           allCards: [
             makeCard({
               id: "1",
@@ -523,7 +520,7 @@ describe("ComparisonTable", () => {
     it("shows empty message when all cards are boss cards and includeBossCards is false", () => {
       setupStore({
         rarityInsightsComparison: { includeBossCards: false },
-        cards: {
+        catalogue: {
           allCards: [makeCard({ id: "1", name: "Boss Only", fromBoss: true })],
         },
       });
@@ -536,7 +533,7 @@ describe("ComparisonTable", () => {
 
     it("handles multiple cards with varying rarities", () => {
       setupStore({
-        cards: {
+        catalogue: {
           allCards: [
             makeCard({ id: "1", name: "Card A", rarity: 1 }),
             makeCard({ id: "2", name: "Card B", rarity: 2 }),
@@ -1112,7 +1109,7 @@ describe("ComparisonTable", () => {
             ],
           ]),
         },
-        cards: {
+        catalogue: {
           allCards: [
             makeCard({ id: "1", name: "Card A", rarity: 1 }),
             makeCard({ id: "2", name: "Card B", rarity: 3 }),
@@ -1261,7 +1258,7 @@ describe("ComparisonTable", () => {
         rarityInsightsComparison: {
           includeDisabledCards: false,
         },
-        cards: {
+        catalogue: {
           allCards: [
             makeCard({ id: "1", name: "Enabled Card", isDisabled: false }),
             makeCard({ id: "2", name: "Disabled Card", isDisabled: true }),
@@ -1279,7 +1276,7 @@ describe("ComparisonTable", () => {
         rarityInsightsComparison: {
           includeDisabledCards: true,
         },
-        cards: {
+        catalogue: {
           allCards: [
             makeCard({ id: "1", name: "Enabled Card", isDisabled: false }),
             makeCard({ id: "2", name: "Disabled Card", isDisabled: true }),
@@ -1316,7 +1313,7 @@ describe("ComparisonTable", () => {
             ],
           ]),
         },
-        cards: {
+        catalogue: {
           allCards: [
             makeCard({ id: "1", name: "Card A", rarity: 3 }),
             makeCard({ id: "2", name: "Card B", rarity: 2 }),

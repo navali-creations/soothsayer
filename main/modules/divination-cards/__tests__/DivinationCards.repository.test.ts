@@ -26,6 +26,22 @@ describe("DivinationCardsRepository", () => {
   });
 
   describe("getAllCardHashes", () => {
+    it("reads only indefinitely hidden names for the requested game", async () => {
+      await testDb.kysely
+        .insertInto("card_price_preferences")
+        .values([
+          { game: "poe1", card_name: "The Doctor", hide_indefinitely: 1 },
+          { game: "poe1", card_name: "The Nurse", hide_indefinitely: 0 },
+          { game: "poe2", card_name: "The Nurse", hide_indefinitely: 1 },
+        ])
+        .execute();
+      expect(await repository.getHiddenCardNames("poe1")).toEqual(
+        new Set(["The Doctor"]),
+      );
+      expect(await repository.getHiddenCardNames("poe2")).toEqual(
+        new Set(["The Nurse"]),
+      );
+    });
     it("returns only populated hashes for the requested game", async () => {
       await insertCard("poe1", "Has Hash", { dataHash: "hash-1" });
       await insertCard("poe1", "No Hash", { dataHash: "" });

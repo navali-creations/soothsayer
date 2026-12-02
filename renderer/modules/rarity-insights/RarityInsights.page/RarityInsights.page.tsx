@@ -3,7 +3,6 @@ import { FiAlertTriangle } from "react-icons/fi";
 
 import { PageContainer } from "~/renderer/components";
 import {
-  useCards,
   usePoeNinja,
   useRarityInsights,
   useRarityInsightsComparison,
@@ -19,11 +18,16 @@ const RarityInsightsPage = () => {
 
   const { availableFilters, isScanning, lastScannedAt, scanFilters } =
     useRarityInsights();
-  const { isLoading: isLoadingCards, loadCards } = useCards();
   const { selectedFilterId, getSelectedGame, getActiveGameViewSelectedLeague } =
     useSettings();
-  const { selectedFilters, toggleFilter, reset } =
-    useRarityInsightsComparison();
+  const {
+    selectedFilters,
+    toggleFilter,
+    reset,
+    isLoadingCards,
+    loadCards,
+    cardsError,
+  } = useRarityInsightsComparison();
   const { isRefreshing, refreshError, checkRefreshStatus } = usePoeNinja();
 
   const game = getSelectedGame();
@@ -91,6 +95,11 @@ const RarityInsightsPage = () => {
         }
       />
       <PageContainer.Content className="overflow-y-hidden! flex flex-col space-y-3!">
+        {cardsError && (
+          <p role="alert" className="text-error">
+            {cardsError}
+          </p>
+        )}
         <div className="alert alert-soft alert-warning shrink-0">
           <FiAlertTriangle className="shrink-0 w-6 h-6" />
           <span>

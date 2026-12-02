@@ -12,6 +12,7 @@ import {
 import type { GameType, KnownRarity, Rarity } from "../../../types/data-stores";
 import type {
   CardEventContextUpdate,
+  CardFilterImportSummaryDTO,
   CreateSessionDTO,
   HistoricalCardEventCandidate,
   ProcessedIdDTO,
@@ -601,6 +602,39 @@ export class CurrentSessionRepository {
         }),
       )
       .execute();
+  }
+
+  importIndefinitelyHiddenCards(
+    db: BetterSqlite3.Database,
+    game: GameType,
+    cardNames: string[],
+  ): CardFilterImportSummaryDTO {
+    const knownCards = new Set(
+      (
+        db
+          .prepare("SELECT name FROM divination_cards WHERE game = ?")
+          .all(game) as Array<{ name: string }>
+      ).map((row) => row.name),
+    );
+    const upsert = db.prepare(`
+      INSERT INTO card_price_preferences (game, card_name, hide_indefinitely)
+      VALUES (?, ?, 1)
+      ON CONFLICT (game, card_name) DO UPDATE SET hide_indefinitely = 1
+      WHERE hide_indefinitely != 1
+    `);
+    // Synchronous transaction keeps other session writes out of this batch.
+    return db.transaction(() => {
+      let count = 0;
+      let skipped = 0;
+      for (const cardName of new Set(cardNames)) {
+        if (!knownCards.has(cardName)) {
+          skipped++;
+          continue;
+        }
+        count += upsert.run(game, cardName).changes;
+      }
+      return { count, skipped };
+    })();
   }
 
   getStackedDeckPriceOverride(

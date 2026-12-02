@@ -457,7 +457,6 @@ test.describe("Rarity Insights — Interactions", () => {
         if (!store) return { error: "no store" };
         const state = store.getState();
         const comp = state.rarityInsightsComparison;
-        const cards = state.cards;
 
         const selectedFilters = comp.selectedFilters;
         const parsedEntries = selectedFilters.map((id: string) => {
@@ -472,7 +471,7 @@ test.describe("Rarity Insights — Interactions", () => {
         // Sample up to 5 cards where filterRarity ≠ ninjaRarity
         const diffs: any[] = [];
         const nonDiffs: any[] = [];
-        const allCards = cards.allCards || [];
+        const allCards = comp.allCards;
         for (const card of allCards) {
           if (diffs.length >= 5 && nonDiffs.length >= 3) break;
           for (const fid of selectedFilters) {

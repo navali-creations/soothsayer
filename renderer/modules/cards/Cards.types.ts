@@ -1,17 +1,6 @@
-import type { KnownRarity, Rarity } from "~/types/data-stores";
+import type { DivinationCardPageRowDTO } from "~/main/modules/divination-cards/DivinationCards.dto";
 
-export interface DivinationCardRow {
-  id: string;
-  name: string;
-  stackSize: number;
-  description: string;
-  rewardHtml: string;
-  artSrc: string;
-  flavourHtml: string;
-  rarity: Rarity;
-  filterRarity: KnownRarity | null;
-  prohibitedLibraryRarity: Rarity | null;
-  fromBoss: boolean;
-  isDisabled: boolean;
-  inPool: boolean;
-}
+export type DivinationCardRow = Omit<
+  DivinationCardPageRowDTO,
+  "game" | "createdAt" | "updatedAt"
+>;

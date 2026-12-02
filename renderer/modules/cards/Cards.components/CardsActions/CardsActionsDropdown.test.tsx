@@ -71,7 +71,7 @@ vi.mock("~/renderer/utils", () => ({
 
 const mockSetSearchQuery = vi.fn();
 const mockSetRarityFilter = vi.fn();
-const mockSetIncludeBossCards = vi.fn();
+const mockSetBossOnly = vi.fn();
 const mockLoadCards = vi.fn().mockResolvedValue(undefined);
 const mockScanFilters = vi.fn().mockResolvedValue(undefined);
 const mockSelectFilter = vi.fn().mockResolvedValue(undefined);
@@ -83,7 +83,7 @@ function setupStore(
   overrides: {
     searchQuery?: string;
     rarityFilter?: string | number;
-    includeBossCards?: boolean;
+    bossOnly?: boolean;
     raritySource?: string;
     selectedFilterId?: string | null;
     availableFilters?: any[];
@@ -95,12 +95,13 @@ function setupStore(
 ) {
   mockUseBoundStore.mockReturnValue({
     cards: {
+      getCanImportConfig: () => true,
       searchQuery: overrides.searchQuery ?? "",
       rarityFilter: overrides.rarityFilter ?? "all",
-      includeBossCards: overrides.includeBossCards ?? false,
+      bossOnly: overrides.bossOnly ?? false,
       setSearchQuery: mockSetSearchQuery,
       setRarityFilter: mockSetRarityFilter,
-      setIncludeBossCards: mockSetIncludeBossCards,
+      setBossOnly: mockSetBossOnly,
       loadCards: mockLoadCards,
     },
     settings: {
@@ -128,7 +129,7 @@ function setupStore(
 function clearMocks() {
   mockSetSearchQuery.mockClear();
   mockSetRarityFilter.mockClear();
-  mockSetIncludeBossCards.mockClear();
+  mockSetBossOnly.mockClear();
   mockLoadCards.mockClear();
   mockScanFilters.mockClear();
   mockSelectFilter.mockClear();

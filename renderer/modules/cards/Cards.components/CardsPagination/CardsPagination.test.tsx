@@ -29,6 +29,12 @@ function setupStore(overrides: { currentPage?: number } = {}) {
 
 // ─── Tests ─────────────────────────────────────────────────────────────────
 
+function renderPagination(totalPages: number, onPageChange?: () => void) {
+  const state = mockUseBoundStore() as any;
+  state.cards.page = { totalPages };
+  return renderWithProviders(<CardsPagination onPageChange={onPageChange} />);
+}
+
 describe("CardsPagination", () => {
   afterEach(() => {
     vi.restoreAllMocks();
@@ -38,27 +44,21 @@ describe("CardsPagination", () => {
   describe("visibility", () => {
     it("returns null when totalPages is 0", () => {
       setupStore();
-      const { container } = renderWithProviders(
-        <CardsPagination totalPages={0} />,
-      );
+      const { container } = renderPagination(0);
 
       expect(container.innerHTML).toBe("");
     });
 
     it("returns null when totalPages is 1", () => {
       setupStore();
-      const { container } = renderWithProviders(
-        <CardsPagination totalPages={1} />,
-      );
+      const { container } = renderPagination(1);
 
       expect(container.innerHTML).toBe("");
     });
 
     it("renders when totalPages is 2", () => {
       setupStore();
-      const { container } = renderWithProviders(
-        <CardsPagination totalPages={2} />,
-      );
+      const { container } = renderPagination(2);
 
       expect(container.innerHTML).not.toBe("");
     });
@@ -67,7 +67,7 @@ describe("CardsPagination", () => {
   describe("Previous and Next buttons", () => {
     it("renders Previous and Next buttons", () => {
       setupStore({ currentPage: 2 });
-      renderWithProviders(<CardsPagination totalPages={5} />);
+      renderPagination(5);
 
       expect(
         screen.getByRole("button", { name: "Previous" }),
@@ -77,14 +77,14 @@ describe("CardsPagination", () => {
 
     it("Previous is disabled on first page", () => {
       setupStore({ currentPage: 1 });
-      renderWithProviders(<CardsPagination totalPages={5} />);
+      renderPagination(5);
 
       expect(screen.getByRole("button", { name: "Previous" })).toBeDisabled();
     });
 
     it("Previous is enabled when not on first page", () => {
       setupStore({ currentPage: 3 });
-      renderWithProviders(<CardsPagination totalPages={5} />);
+      renderPagination(5);
 
       expect(
         screen.getByRole("button", { name: "Previous" }),
@@ -93,14 +93,14 @@ describe("CardsPagination", () => {
 
     it("Next is disabled on last page", () => {
       setupStore({ currentPage: 5 });
-      renderWithProviders(<CardsPagination totalPages={5} />);
+      renderPagination(5);
 
       expect(screen.getByRole("button", { name: "Next" })).toBeDisabled();
     });
 
     it("Next is enabled when not on last page", () => {
       setupStore({ currentPage: 3 });
-      renderWithProviders(<CardsPagination totalPages={5} />);
+      renderPagination(5);
 
       expect(screen.getByRole("button", { name: "Next" })).not.toBeDisabled();
     });
@@ -109,7 +109,7 @@ describe("CardsPagination", () => {
   describe("navigation", () => {
     it("clicking Next calls setCurrentPage with currentPage + 1", async () => {
       setupStore({ currentPage: 2 });
-      const { user } = renderWithProviders(<CardsPagination totalPages={5} />);
+      const { user } = renderPagination(5);
 
       await user.click(screen.getByRole("button", { name: "Next" }));
 
@@ -118,7 +118,7 @@ describe("CardsPagination", () => {
 
     it("clicking Previous calls setCurrentPage with currentPage - 1", async () => {
       setupStore({ currentPage: 3 });
-      const { user } = renderWithProviders(<CardsPagination totalPages={5} />);
+      const { user } = renderPagination(5);
 
       await user.click(screen.getByRole("button", { name: "Previous" }));
 
@@ -127,7 +127,7 @@ describe("CardsPagination", () => {
 
     it("clicking Next on last page clamps to totalPages", async () => {
       setupStore({ currentPage: 5 });
-      renderWithProviders(<CardsPagination totalPages={5} />);
+      renderPagination(5);
 
       // Next is disabled, so setCurrentPage should not be called via click
       // But the button is disabled, verify no call happens
@@ -136,14 +136,14 @@ describe("CardsPagination", () => {
 
     it("clicking Previous on first page clamps to 1", async () => {
       setupStore({ currentPage: 1 });
-      renderWithProviders(<CardsPagination totalPages={5} />);
+      renderPagination(5);
 
       expect(screen.getByRole("button", { name: "Previous" })).toBeDisabled();
     });
 
     it("clicking a page number calls setCurrentPage with that page", async () => {
       setupStore({ currentPage: 1 });
-      const { user } = renderWithProviders(<CardsPagination totalPages={5} />);
+      const { user } = renderPagination(5);
 
       await user.click(screen.getByRole("button", { name: "3" }));
 
@@ -155,9 +155,7 @@ describe("CardsPagination", () => {
     it("calls onPageChange when clicking Next", async () => {
       setupStore({ currentPage: 2 });
       const onPageChange = vi.fn();
-      const { user } = renderWithProviders(
-        <CardsPagination totalPages={5} onPageChange={onPageChange} />,
-      );
+      const { user } = renderPagination(5, onPageChange);
 
       await user.click(screen.getByRole("button", { name: "Next" }));
 
@@ -167,9 +165,7 @@ describe("CardsPagination", () => {
     it("calls onPageChange when clicking Previous", async () => {
       setupStore({ currentPage: 3 });
       const onPageChange = vi.fn();
-      const { user } = renderWithProviders(
-        <CardsPagination totalPages={5} onPageChange={onPageChange} />,
-      );
+      const { user } = renderPagination(5, onPageChange);
 
       await user.click(screen.getByRole("button", { name: "Previous" }));
 
@@ -179,9 +175,7 @@ describe("CardsPagination", () => {
     it("calls onPageChange when clicking a page number", async () => {
       setupStore({ currentPage: 1 });
       const onPageChange = vi.fn();
-      const { user } = renderWithProviders(
-        <CardsPagination totalPages={5} onPageChange={onPageChange} />,
-      );
+      const { user } = renderPagination(5, onPageChange);
 
       await user.click(screen.getByRole("button", { name: "4" }));
 
@@ -190,7 +184,7 @@ describe("CardsPagination", () => {
 
     it("does not throw when onPageChange is not provided", async () => {
       setupStore({ currentPage: 2 });
-      const { user } = renderWithProviders(<CardsPagination totalPages={5} />);
+      const { user } = renderPagination(5);
 
       // Should not throw
       await user.click(screen.getByRole("button", { name: "Next" }));
@@ -201,7 +195,7 @@ describe("CardsPagination", () => {
   describe("page number buttons", () => {
     it("renders page number buttons for small totalPages (<=7)", () => {
       setupStore({ currentPage: 1 });
-      renderWithProviders(<CardsPagination totalPages={5} />);
+      renderPagination(5);
 
       for (let i = 1; i <= 5; i++) {
         expect(
@@ -212,7 +206,7 @@ describe("CardsPagination", () => {
 
     it("renders at most 7 page number buttons", () => {
       setupStore({ currentPage: 5 });
-      renderWithProviders(<CardsPagination totalPages={20} />);
+      renderPagination(20);
 
       // Count buttons that are page numbers (exclude Previous/Next)
       const allButtons = screen.getAllByRole("button");
@@ -225,7 +219,7 @@ describe("CardsPagination", () => {
 
     it("shows pages 1-7 when currentPage is near the start", () => {
       setupStore({ currentPage: 2 });
-      renderWithProviders(<CardsPagination totalPages={10} />);
+      renderPagination(10);
 
       for (let i = 1; i <= 7; i++) {
         expect(
@@ -236,7 +230,7 @@ describe("CardsPagination", () => {
 
     it("shows last 7 pages when currentPage is near the end", () => {
       setupStore({ currentPage: 9 });
-      renderWithProviders(<CardsPagination totalPages={10} />);
+      renderPagination(10);
 
       for (let i = 4; i <= 10; i++) {
         expect(
@@ -247,7 +241,7 @@ describe("CardsPagination", () => {
 
     it("centers the window around currentPage in the middle", () => {
       setupStore({ currentPage: 10 });
-      renderWithProviders(<CardsPagination totalPages={20} />);
+      renderPagination(20);
 
       // Window should be currentPage - 3 to currentPage + 3 → 7..13
       for (let i = 7; i <= 13; i++) {
@@ -259,7 +253,7 @@ describe("CardsPagination", () => {
 
     it("renders only 2 page buttons when totalPages is 2", () => {
       setupStore({ currentPage: 1 });
-      renderWithProviders(<CardsPagination totalPages={2} />);
+      renderPagination(2);
 
       expect(screen.getByRole("button", { name: "1" })).toBeInTheDocument();
       expect(screen.getByRole("button", { name: "2" })).toBeInTheDocument();
@@ -269,7 +263,7 @@ describe("CardsPagination", () => {
   describe("active page styling", () => {
     it("applies btn-primary class to the current page button", () => {
       setupStore({ currentPage: 3 });
-      renderWithProviders(<CardsPagination totalPages={5} />);
+      renderPagination(5);
 
       const currentButton = screen.getByRole("button", { name: "3" });
       expect(currentButton).toHaveClass("btn-primary");
@@ -277,7 +271,7 @@ describe("CardsPagination", () => {
 
     it("does not apply btn-primary to non-current page buttons", () => {
       setupStore({ currentPage: 3 });
-      renderWithProviders(<CardsPagination totalPages={5} />);
+      renderPagination(5);
 
       const otherButton = screen.getByRole("button", { name: "1" });
       expect(otherButton).not.toHaveClass("btn-primary");

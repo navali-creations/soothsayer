@@ -8,7 +8,10 @@ import type {
   TimelineDelta,
 } from "../../../types/data-stores";
 import { CurrentSessionChannel } from "./CurrentSession.channels";
-import type { SessionDTO } from "./CurrentSession.dto";
+import type {
+  CardFilterTransferResultDTO,
+  SessionDTO,
+} from "./CurrentSession.dto";
 
 // Extended session type with additional metadata (for API responses)
 type SessionWithMetadata = SessionDTO & {
@@ -16,6 +19,16 @@ type SessionWithMetadata = SessionDTO & {
 };
 
 export const CurrentSessionAPI = {
+  exportCardFilterConfig: (
+    game: "poe1" | "poe2",
+  ): Promise<CardFilterTransferResultDTO> =>
+    ipcRenderer.invoke(CurrentSessionChannel.ExportCardFilterConfig, game),
+
+  importCardFilterConfig: (
+    game: "poe1" | "poe2",
+  ): Promise<CardFilterTransferResultDTO> =>
+    ipcRenderer.invoke(CurrentSessionChannel.ImportCardFilterConfig, game),
+
   getStackedDeckPriceOverride: (
     game: "poe1" | "poe2",
   ): Promise<number | null> =>

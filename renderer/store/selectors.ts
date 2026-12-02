@@ -98,6 +98,10 @@ export const useChangelog = () => useSlice("changelog");
 /** Select the `cards` slice. */
 export const useCards = () => useSlice("cards");
 
+export const useCardsSelector = <T>(
+  selector: (cards: BoundStore["cards"]) => T,
+) => useBoundStore((state) => selector(state.cards));
+
 /** Select the `poeNinja` slice. */
 export const usePoeNinja = () => useSlice("poeNinja");
 

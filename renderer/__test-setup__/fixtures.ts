@@ -46,6 +46,7 @@ export function makeDivinationCardRow(
     fromBoss: false,
     isDisabled: false,
     inPool: true,
+    hideIndefinitely: false,
     ...overrides,
   };
 }

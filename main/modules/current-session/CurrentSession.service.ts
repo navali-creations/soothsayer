@@ -46,11 +46,16 @@ import { buildSessionTotals } from "./CurrentSession.compute";
 import type {
   CardDropContextDTO,
   CardEventContextUpdate,
+  CardFilterImportSummaryDTO,
   HistoricalCardEventCandidate,
   SessionCardEventDTO,
 } from "./CurrentSession.dto";
 import { CurrentSessionMapper } from "./CurrentSession.mapper";
 import { CurrentSessionRepository } from "./CurrentSession.repository";
+import {
+  CardFilterImportBlockedError,
+  CurrentSessionCardFilterService,
+} from "./CurrentSessionCardFilter.service";
 
 interface ActiveSessionInfo {
   sessionId: string;
@@ -208,6 +213,15 @@ class CurrentSessionService {
     this.loadGlobalProcessedIds("poe1");
     this.loadGlobalProcessedIds("poe2");
     this.setupHandlers();
+    new CurrentSessionCardFilterService({
+      isSessionActive: (game) =>
+        this.isSessionActive(game) || this.stopSessionPromises.has(game),
+      getExportDirectory: () =>
+        this.settingsStore.get(SettingsKey.CsvExportPath),
+      getCards: (game) => [...this.getIndefinitelyHiddenCards(game)],
+      importCards: (game, cards) =>
+        this.importIndefinitelyHiddenCards(game, cards),
+    });
     this.setupPowerMonitor();
   }
 
@@ -1613,6 +1627,24 @@ class CurrentSessionService {
       else cards.delete(cardName);
       this.automaticallyHiddenCards[game].delete(cardName);
       if (activeSession) await this.emitSessionDataUpdate(game);
+    });
+  }
+
+  public async importIndefinitelyHiddenCards(
+    game: GameType,
+    cardNames: string[],
+  ): Promise<CardFilterImportSummaryDTO> {
+    return this.runSessionMutation(game, async () => {
+      if (this.isSessionActive(game) || this.stopSessionPromises.has(game)) {
+        throw new CardFilterImportBlockedError();
+      }
+      const result = this.repository.importIndefinitelyHiddenCards(
+        this.rawDb,
+        game,
+        cardNames,
+      );
+      this.indefinitelyHiddenCards.delete(game);
+      return result;
     });
   }
 

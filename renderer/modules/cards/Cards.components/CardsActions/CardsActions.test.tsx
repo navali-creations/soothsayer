@@ -62,9 +62,9 @@ vi.mock("~/renderer/utils", () => ({
 
 const mockSetSearchQuery = vi.fn();
 const mockSetRarityFilter = vi.fn();
-const mockSetIncludeBossCards = vi.fn();
-const mockSetIncludeDisabledCards = vi.fn();
-const mockSetShowAllCards = vi.fn();
+const mockSetBossOnly = vi.fn();
+const mockSetDisabledOnly = vi.fn();
+const mockSetHiddenOnly = vi.fn();
 const mockLoadCards = vi.fn().mockResolvedValue(undefined);
 const mockScanFilters = vi.fn().mockResolvedValue(undefined);
 const mockSelectFilter = vi.fn().mockResolvedValue(undefined);
@@ -75,9 +75,9 @@ function setupStore(
   overrides: {
     searchQuery?: string;
     rarityFilter?: string | number;
-    includeBossCards?: boolean;
-    includeDisabledCards?: boolean;
-    showAllCards?: boolean;
+    bossOnly?: boolean;
+    disabledOnly?: boolean;
+    hiddenOnly?: boolean;
     raritySource?: string;
     selectedFilterId?: string | null;
     availableFilters?: any[];
@@ -87,16 +87,17 @@ function setupStore(
 ) {
   mockUseBoundStore.mockReturnValue({
     cards: {
+      getCanImportConfig: () => true,
       searchQuery: overrides.searchQuery ?? "",
       rarityFilter: overrides.rarityFilter ?? "all",
-      includeBossCards: overrides.includeBossCards ?? false,
-      includeDisabledCards: overrides.includeDisabledCards ?? false,
-      showAllCards: overrides.showAllCards ?? false,
+      bossOnly: overrides.bossOnly ?? false,
+      disabledOnly: overrides.disabledOnly ?? false,
+      hiddenOnly: overrides.hiddenOnly ?? false,
       setSearchQuery: mockSetSearchQuery,
       setRarityFilter: mockSetRarityFilter,
-      setIncludeBossCards: mockSetIncludeBossCards,
-      setIncludeDisabledCards: mockSetIncludeDisabledCards,
-      setShowAllCards: mockSetShowAllCards,
+      setBossOnly: mockSetBossOnly,
+      setDisabledOnly: mockSetDisabledOnly,
+      setHiddenOnly: mockSetHiddenOnly,
       loadCards: mockLoadCards,
     },
     settings: {
@@ -124,9 +125,9 @@ describe("CardsActions", () => {
     vi.restoreAllMocks();
     mockSetSearchQuery.mockClear();
     mockSetRarityFilter.mockClear();
-    mockSetIncludeBossCards.mockClear();
-    mockSetIncludeDisabledCards.mockClear();
-    mockSetShowAllCards.mockClear();
+    mockSetBossOnly.mockClear();
+    mockSetDisabledOnly.mockClear();
+    mockSetHiddenOnly.mockClear();
     mockLoadCards.mockClear();
     mockScanFilters.mockClear();
     mockUpdateSetting.mockClear();
@@ -173,18 +174,41 @@ describe("CardsActions", () => {
       expect(checkboxes.length).toBe(3);
     });
 
-    it('renders "Include boss cards" label text', () => {
+    it('renders "Boss cards" label text', () => {
       setupStore();
       renderWithProviders(<CardsActions />);
 
-      expect(screen.getByText("Include boss cards")).toBeInTheDocument();
+      expect(screen.getByText("Boss cards")).toBeInTheDocument();
     });
 
-    it('renders "Include disabled cards" label text', () => {
+    it('renders "Disabled cards" label text', () => {
       setupStore();
       renderWithProviders(<CardsActions />);
 
-      expect(screen.getByText("Include disabled cards")).toBeInTheDocument();
+      expect(screen.getByText("Disabled cards")).toBeInTheDocument();
+    });
+
+    it("explains the boss and disabled filters in tooltips and accessible descriptions", () => {
+      setupStore();
+      renderWithProviders(<CardsActions />);
+      const bossDescription =
+        "Show boss-exclusive cards, which do not drop from Stacked Decks.";
+      const disabledDescription =
+        "Show cards that are currently drop-disabled and unavailable in the game.";
+      expect(
+        screen.getByRole("checkbox", { name: "Boss cards" }),
+      ).toHaveAttribute("aria-description", bossDescription);
+      expect(
+        screen.getByRole("checkbox", { name: "Disabled cards" }),
+      ).toHaveAttribute("aria-description", disabledDescription);
+      expect(screen.getByText(bossDescription)).toHaveAttribute(
+        "role",
+        "tooltip",
+      );
+      expect(screen.getByText(disabledDescription)).toHaveAttribute(
+        "role",
+        "tooltip",
+      );
     });
 
     it("renders all rarity filter options", () => {
@@ -262,63 +286,63 @@ describe("CardsActions", () => {
   });
 
   describe("boss cards toggle", () => {
-    it("checkbox is unchecked when includeBossCards is false", () => {
-      setupStore({ includeBossCards: false });
+    it("checkbox is unchecked when bossOnly is false", () => {
+      setupStore({ bossOnly: false });
       renderWithProviders(<CardsActions />);
 
       const bossCheckbox = screen
-        .getByText("Include boss cards")
+        .getByText("Boss cards")
         .closest("label")!
         .querySelector("input[type='checkbox']")!;
       expect(bossCheckbox).not.toBeChecked();
     });
 
-    it("checkbox is checked when includeBossCards is true", () => {
-      setupStore({ includeBossCards: true });
+    it("checkbox is checked when bossOnly is true", () => {
+      setupStore({ bossOnly: true });
       renderWithProviders(<CardsActions />);
 
       const bossCheckbox = screen
-        .getByText("Include boss cards")
+        .getByText("Boss cards")
         .closest("label")!
         .querySelector("input[type='checkbox']")!;
       expect(bossCheckbox).toBeChecked();
     });
 
-    it("calls setIncludeBossCards when checkbox is toggled on", async () => {
-      setupStore({ includeBossCards: false });
+    it("calls setBossOnly when checkbox is toggled on", async () => {
+      setupStore({ bossOnly: false });
       const { user } = renderWithProviders(<CardsActions />);
 
       const bossCheckbox = screen
-        .getByText("Include boss cards")
+        .getByText("Boss cards")
         .closest("label")!
         .querySelector("input[type='checkbox']")!;
       await user.click(bossCheckbox);
 
-      expect(mockSetIncludeBossCards).toHaveBeenCalledWith(true);
+      expect(mockSetBossOnly).toHaveBeenCalledWith(true);
     });
 
-    it("calls setIncludeBossCards when checkbox is toggled off", async () => {
-      setupStore({ includeBossCards: true });
+    it("calls setBossOnly when checkbox is toggled off", async () => {
+      setupStore({ bossOnly: true });
       const { user } = renderWithProviders(<CardsActions />);
 
       const bossCheckbox = screen
-        .getByText("Include boss cards")
+        .getByText("Boss cards")
         .closest("label")!
         .querySelector("input[type='checkbox']")!;
       await user.click(bossCheckbox);
 
-      expect(mockSetIncludeBossCards).toHaveBeenCalledWith(false);
+      expect(mockSetBossOnly).toHaveBeenCalledWith(false);
     });
 
     it("calls onFilterChange when boss cards toggle changes", async () => {
-      setupStore({ includeBossCards: false });
+      setupStore({ bossOnly: false });
       const onFilterChange = vi.fn();
       const { user } = renderWithProviders(
         <CardsActions onFilterChange={onFilterChange} />,
       );
 
       const bossCheckbox = screen
-        .getByText("Include boss cards")
+        .getByText("Boss cards")
         .closest("label")!
         .querySelector("input[type='checkbox']")!;
       await user.click(bossCheckbox);
@@ -328,63 +352,63 @@ describe("CardsActions", () => {
   });
 
   describe("disabled cards toggle", () => {
-    it("checkbox is unchecked when includeDisabledCards is false", () => {
-      setupStore({ includeDisabledCards: false });
+    it("checkbox is unchecked when disabledOnly is false", () => {
+      setupStore({ disabledOnly: false });
       renderWithProviders(<CardsActions />);
 
       const disabledCheckbox = screen
-        .getByText("Include disabled cards")
+        .getByText("Disabled cards")
         .closest("label")!
         .querySelector("input[type='checkbox']")!;
       expect(disabledCheckbox).not.toBeChecked();
     });
 
-    it("checkbox is checked when includeDisabledCards is true", () => {
-      setupStore({ includeDisabledCards: true });
+    it("checkbox is checked when disabledOnly is true", () => {
+      setupStore({ disabledOnly: true });
       renderWithProviders(<CardsActions />);
 
       const disabledCheckbox = screen
-        .getByText("Include disabled cards")
+        .getByText("Disabled cards")
         .closest("label")!
         .querySelector("input[type='checkbox']")!;
       expect(disabledCheckbox).toBeChecked();
     });
 
-    it("calls setIncludeDisabledCards when checkbox is toggled on", async () => {
-      setupStore({ includeDisabledCards: false });
+    it("calls setDisabledOnly when checkbox is toggled on", async () => {
+      setupStore({ disabledOnly: false });
       const { user } = renderWithProviders(<CardsActions />);
 
       const disabledCheckbox = screen
-        .getByText("Include disabled cards")
+        .getByText("Disabled cards")
         .closest("label")!
         .querySelector("input[type='checkbox']")!;
       await user.click(disabledCheckbox);
 
-      expect(mockSetIncludeDisabledCards).toHaveBeenCalledWith(true);
+      expect(mockSetDisabledOnly).toHaveBeenCalledWith(true);
     });
 
-    it("calls setIncludeDisabledCards when checkbox is toggled off", async () => {
-      setupStore({ includeDisabledCards: true });
+    it("calls setDisabledOnly when checkbox is toggled off", async () => {
+      setupStore({ disabledOnly: true });
       const { user } = renderWithProviders(<CardsActions />);
 
       const disabledCheckbox = screen
-        .getByText("Include disabled cards")
+        .getByText("Disabled cards")
         .closest("label")!
         .querySelector("input[type='checkbox']")!;
       await user.click(disabledCheckbox);
 
-      expect(mockSetIncludeDisabledCards).toHaveBeenCalledWith(false);
+      expect(mockSetDisabledOnly).toHaveBeenCalledWith(false);
     });
 
     it("calls onFilterChange when disabled cards toggle changes", async () => {
-      setupStore({ includeDisabledCards: false });
+      setupStore({ disabledOnly: false });
       const onFilterChange = vi.fn();
       const { user } = renderWithProviders(
         <CardsActions onFilterChange={onFilterChange} />,
       );
 
       const disabledCheckbox = screen
-        .getByText("Include disabled cards")
+        .getByText("Disabled cards")
         .closest("label")!
         .querySelector("input[type='checkbox']")!;
       await user.click(disabledCheckbox);
@@ -393,58 +417,58 @@ describe("CardsActions", () => {
     });
   });
 
-  describe("show all cards toggle", () => {
-    it("renders 'Show all cards' label text", () => {
+  describe("hidden only toggle", () => {
+    it("renders 'Hidden only' label text", () => {
       setupStore();
       renderWithProviders(<CardsActions />);
 
-      expect(screen.getByText("Show all cards")).toBeInTheDocument();
+      expect(screen.getByText("Hidden only")).toBeInTheDocument();
     });
 
-    it("checkbox is unchecked when showAllCards is false", () => {
-      setupStore({ showAllCards: false });
+    it("checkbox is unchecked when hiddenOnly is false", () => {
+      setupStore({ hiddenOnly: false });
       renderWithProviders(<CardsActions />);
 
       const showAllCheckbox = screen
-        .getByText("Show all cards")
+        .getByText("Hidden only")
         .closest("label")!
         .querySelector("input[type='checkbox']")!;
       expect(showAllCheckbox).not.toBeChecked();
     });
 
-    it("checkbox is checked when showAllCards is true", () => {
-      setupStore({ showAllCards: true });
+    it("checkbox is checked when hiddenOnly is true", () => {
+      setupStore({ hiddenOnly: true });
       renderWithProviders(<CardsActions />);
 
       const showAllCheckbox = screen
-        .getByText("Show all cards")
+        .getByText("Hidden only")
         .closest("label")!
         .querySelector("input[type='checkbox']")!;
       expect(showAllCheckbox).toBeChecked();
     });
 
-    it("calls setShowAllCards when checkbox is toggled on", async () => {
-      setupStore({ showAllCards: false });
+    it("calls setHiddenOnly when checkbox is toggled on", async () => {
+      setupStore({ hiddenOnly: false });
       const { user } = renderWithProviders(<CardsActions />);
 
       const showAllCheckbox = screen
-        .getByText("Show all cards")
+        .getByText("Hidden only")
         .closest("label")!
         .querySelector("input[type='checkbox']")!;
       await user.click(showAllCheckbox);
 
-      expect(mockSetShowAllCards).toHaveBeenCalledWith(true);
+      expect(mockSetHiddenOnly).toHaveBeenCalledWith(true);
     });
 
-    it("calls onFilterChange when show all cards toggle changes", async () => {
-      setupStore({ showAllCards: false });
+    it("calls onFilterChange when hidden only toggle changes", async () => {
+      setupStore({ hiddenOnly: false });
       const onFilterChange = vi.fn();
       const { user } = renderWithProviders(
         <CardsActions onFilterChange={onFilterChange} />,
       );
 
       const showAllCheckbox = screen
-        .getByText("Show all cards")
+        .getByText("Hidden only")
         .closest("label")!
         .querySelector("input[type='checkbox']")!;
       await user.click(showAllCheckbox);

@@ -1,69 +1,31 @@
 import type { StateCreator } from "zustand";
 
+import { HIDDEN_CARD_IMPORT_BLOCKED } from "~/main/modules/current-session/CurrentSession.dto";
+import type {
+  DivinationCardsPageDTO,
+  DivinationCardsPageOptionsDTO,
+} from "~/main/modules/divination-cards/DivinationCards.dto";
 import type { BoundStore } from "~/renderer/store/store.types";
-import { getEffectiveRarity } from "~/renderer/utils/get-effective-rarity";
-
-import type { DivinationCardRow } from "../Cards.types";
-
-interface DivinationCardDTO extends DivinationCardRow {
-  game: "poe1" | "poe2";
-  createdAt: string;
-  updatedAt: string;
-}
-
-interface LoadCardsOptions {
-  force?: boolean;
-}
-
-type SortField = "name" | "rarity" | "stackSize";
-type SortDirection = "asc" | "desc";
 
 export interface CardsSlice {
-  cards: {
-    // State
-    allCards: DivinationCardDTO[];
+  cards: DivinationCardsPageOptionsDTO & {
+    page: DivinationCardsPageDTO;
     isLoading: boolean;
     error: string | null;
-
-    // Filters & sorting
-    searchQuery: string;
-    rarityFilter: number | "all";
-    /** When false (default), cards with fromBoss === true are hidden */
-    includeBossCards: boolean;
-    /** When false (default), cards with isDisabled === true are hidden */
-    includeDisabledCards: boolean;
-    /** When true, shows all cards including those not in the current league pool */
-    showAllCards: boolean;
-    // Internal dedup keys (not part of public API)
-    _lastCardsKey: string | null;
-    _pendingCardsKey: string | null;
-    sortField: SortField;
-    sortDirection: SortDirection;
-
-    // Pagination
-    currentPage: number;
-    pageSize: number;
-
-    // Actions
-    loadCards: (options?: LoadCardsOptions) => Promise<void>;
+    isTransferringConfig: boolean;
+    filterConfigMessage: string | null;
+    filterConfigError: string | null;
+    loadCards: (options?: { force?: boolean }) => Promise<void>;
     setSearchQuery: (query: string) => void;
-    setRarityFilter: (rarity: number | "all") => void;
-    setIncludeBossCards: (include: boolean) => void;
-    setIncludeDisabledCards: (include: boolean) => void;
-    setShowAllCards: (show: boolean) => void;
-    setSortField: (field: SortField) => void;
-    setSortDirection: (direction: SortDirection) => void;
-    toggleSortDirection: () => void;
+    setRarityFilter: (
+      rarity: DivinationCardsPageOptionsDTO["rarityFilter"],
+    ) => void;
+    setBossOnly: (only: boolean) => void;
+    setDisabledOnly: (only: boolean) => void;
+    setHiddenOnly: (only: boolean) => void;
     setCurrentPage: (page: number) => void;
-    setPageSize: (size: number) => void;
-
-    // Getters
-    getAllCards: () => DivinationCardDTO[];
-    getFilteredAndSortedCards: () => DivinationCardDTO[];
-    getPaginatedCards: () => DivinationCardDTO[];
-    getTotalPages: () => number;
-    getIsLoading: () => boolean;
-    getError: () => string | null;
+    getCanImportConfig: () => boolean;
+    transferFilterConfig: (action: "export" | "import") => Promise<void>;
   };
 }
 
@@ -72,245 +34,179 @@ export const createCardsSlice: StateCreator<
   [["zustand/devtools", never], ["zustand/immer", never]],
   [],
   CardsSlice
-> = (set, get) => ({
-  cards: {
-    // Initial state
-    allCards: [],
-    isLoading: false,
-    error: null,
-    searchQuery: "",
-    rarityFilter: "all",
-    includeBossCards: false,
-    includeDisabledCards: false,
-    showAllCards: false,
-    _lastCardsKey: null,
-    _pendingCardsKey: null,
-    sortField: "name",
-    sortDirection: "asc",
-    currentPage: 1,
-    pageSize: 20,
-
-    // Load all cards for a game
-    loadCards: async (options = {}) => {
-      const activeGame = get().settings.getSelectedGame();
-      const league = get().settings.getActiveGameViewSelectedLeague();
-      const raritySource = get().settings.raritySource;
-      const selectedFilterId =
-        raritySource === "filter"
-          ? (get().settings.selectedFilterId ?? "")
-          : "";
-      const key = `${activeGame}:${league}:${raritySource}:${selectedFilterId}`;
-
-      // Dedup: skip if we already loaded this exact key or a load is in-flight for it
-      if (!options.force && key === get().cards._lastCardsKey) return;
-      if (key === get().cards._pendingCardsKey) return;
-
-      set(({ cards }) => {
-        cards.isLoading = true;
-        cards.error = null;
-        cards._pendingCardsKey = key;
-      });
-
-      try {
-        // Always fetch all cards; pool filtering is handled client-side
-        const fetchedCards = await window.electron.divinationCards.getAll(
-          activeGame,
-          false,
-        );
-
+> = (set, get) => {
+  let requestVersion = 0;
+  let pending: { key: string; promise: Promise<void> } | null = null;
+  const request = () => {
+    const settings = get().settings;
+    const cards = get().cards;
+    const game = settings.getSelectedGame();
+    const options: DivinationCardsPageOptionsDTO = {
+      searchQuery: cards.searchQuery,
+      rarityFilter: cards.rarityFilter,
+      bossOnly: cards.bossOnly,
+      disabledOnly: cards.disabledOnly,
+      hiddenOnly: cards.hiddenOnly,
+      sortField: cards.sortField,
+      sortDirection: cards.sortDirection,
+      currentPage: cards.currentPage,
+      pageSize: cards.pageSize,
+    };
+    const key = JSON.stringify([
+      game,
+      settings.getActiveGameViewSelectedLeague(),
+      settings.raritySource,
+      settings.selectedFilterId,
+      options,
+    ]);
+    return { game, options, key };
+  };
+  const changeQuery = (
+    change: (cards: CardsSlice["cards"]) => void,
+    resetPage = true,
+  ) => {
+    set(({ cards }) => {
+      change(cards);
+      if (resetPage) cards.currentPage = 1;
+    });
+    void get().cards.loadCards();
+  };
+  return {
+    cards: {
+      page: {
+        cards: [],
+        totalCards: 0,
+        filteredCount: 0,
+        currentPage: 1,
+        totalPages: 0,
+      },
+      isLoading: false,
+      error: null,
+      searchQuery: "",
+      rarityFilter: "all",
+      bossOnly: false,
+      disabledOnly: false,
+      hiddenOnly: false,
+      sortField: "name",
+      sortDirection: "asc",
+      currentPage: 1,
+      pageSize: 20,
+      isTransferringConfig: false,
+      filterConfigMessage: null,
+      filterConfigError: null,
+      loadCards: ({ force = false } = {}) => {
+        const { game, options, key } = request();
+        if (!force && pending?.key === key) return pending.promise;
+        const version = ++requestVersion;
         set(({ cards }) => {
-          cards.allCards = fetchedCards;
-          cards.isLoading = false;
-          cards.currentPage = 1;
-          cards._lastCardsKey = key;
-          cards._pendingCardsKey = null;
+          cards.isLoading = true;
+          cards.error = null;
         });
-      } catch (error) {
-        console.error("[CardsSlice] Failed to load cards:", error);
+        const promise = (async () => {
+          try {
+            const page = await window.electron.divinationCards.getPage(
+              game,
+              options,
+            );
+            if (version !== requestVersion || key !== request().key) return;
+            set(({ cards }) => {
+              cards.page = page;
+              cards.currentPage = page.currentPage;
+              cards.isLoading = false;
+            });
+          } catch {
+            if (version !== requestVersion || key !== request().key) return;
+            set(({ cards }) => {
+              cards.error = "Unable to load cards. Please try again.";
+              cards.isLoading = false;
+            });
+          } finally {
+            if (version === requestVersion) pending = null;
+          }
+        })();
+        pending = { key, promise };
+        return promise;
+      },
+      setSearchQuery: (query) =>
+        changeQuery((cards) => {
+          cards.searchQuery = query;
+        }),
+      setRarityFilter: (rarity) =>
+        changeQuery((cards) => {
+          cards.rarityFilter = rarity;
+        }),
+      setBossOnly: (only) =>
+        changeQuery((cards) => {
+          cards.bossOnly = only;
+        }),
+      setDisabledOnly: (only) =>
+        changeQuery((cards) => {
+          cards.disabledOnly = only;
+        }),
+      setHiddenOnly: (only) =>
+        changeQuery((cards) => {
+          cards.hiddenOnly = only;
+        }),
+      setCurrentPage: (page) =>
+        changeQuery((cards) => {
+          cards.currentPage = page;
+        }, false),
+      getCanImportConfig: () =>
+        !get().currentSession.isLoading &&
+        !get().currentSession.getIsCurrentSessionActive(),
+      transferFilterConfig: async (action) => {
+        if (get().cards.isTransferringConfig) return;
+        if (action === "import" && !get().cards.getCanImportConfig()) {
+          set(({ cards }) => {
+            cards.filterConfigError = HIDDEN_CARD_IMPORT_BLOCKED;
+          });
+          return;
+        }
+        const game = get().settings.getSelectedGame();
         set(({ cards }) => {
-          cards.error = (error as Error).message;
-          cards.isLoading = false;
-          cards._pendingCardsKey = null;
+          cards.isTransferringConfig = true;
+          cards.filterConfigMessage = null;
+          cards.filterConfigError = null;
         });
-      }
-    },
-
-    // Set search query
-    setSearchQuery: (query: string) => {
-      set(({ cards }) => {
-        cards.searchQuery = query;
-        cards.currentPage = 1; // Reset to first page
-      });
-    },
-
-    // Set rarity filter
-    setRarityFilter: (rarity: number | "all") => {
-      set(({ cards }) => {
-        cards.rarityFilter = rarity;
-        cards.currentPage = 1; // Reset to first page
-      });
-    },
-
-    setIncludeBossCards: (include: boolean) => {
-      set(({ cards }) => {
-        cards.includeBossCards = include;
-        cards.currentPage = 1; // Reset to first page
-      });
-    },
-
-    setIncludeDisabledCards: (include: boolean) => {
-      set(({ cards }) => {
-        cards.includeDisabledCards = include;
-        cards.currentPage = 1; // Reset to first page
-      });
-    },
-
-    setShowAllCards: (show: boolean) => {
-      set(({ cards }) => {
-        cards.showAllCards = show;
-        cards.currentPage = 1; // Reset to first page
-      });
-    },
-
-    setSortField: (field: SortField) => {
-      set(({ cards }) => {
-        // If same field, toggle direction
-        if (cards.sortField === field) {
-          cards.sortDirection = cards.sortDirection === "asc" ? "desc" : "asc";
-        } else {
-          cards.sortField = field;
-          cards.sortDirection = "asc";
+        try {
+          const api = window.electron.session;
+          const result = await (action === "export"
+            ? api.exportCardFilterConfig(game)
+            : api.importCardFilterConfig(game));
+          if (game !== get().settings.getSelectedGame()) return;
+          if (!result.success) {
+            if (!result.canceled)
+              set(({ cards }) => {
+                cards.filterConfigError =
+                  result.error ?? `Unable to ${action} config`;
+              });
+            return;
+          }
+          if (action === "import") {
+            set(({ cards }) => {
+              cards.currentPage = 1;
+            });
+            await get().cards.loadCards({ force: true });
+          }
+          if (game !== get().settings.getSelectedGame()) return;
+          const message =
+            action === "export"
+              ? `Exported ${result.count} hidden ${result.count === 1 ? "card" : "cards"}.`
+              : `Added ${result.count} hidden ${result.count === 1 ? "card" : "cards"}.${result.skipped > 0 ? ` Skipped ${result.skipped} unknown ${result.skipped === 1 ? "card" : "cards"}.` : ""}`;
+          set(({ cards }) => {
+            cards.filterConfigMessage = message;
+          });
+        } catch {
+          if (game === get().settings.getSelectedGame())
+            set(({ cards }) => {
+              cards.filterConfigError = `Unable to ${action} hidden-card config`;
+            });
+        } finally {
+          set(({ cards }) => {
+            cards.isTransferringConfig = false;
+          });
         }
-      });
+      },
     },
-
-    // Set sort direction
-    setSortDirection: (direction: SortDirection) => {
-      set(({ cards }) => {
-        cards.sortDirection = direction;
-      });
-    },
-
-    // Toggle sort direction
-    toggleSortDirection: () => {
-      set(({ cards }) => {
-        cards.sortDirection = cards.sortDirection === "asc" ? "desc" : "asc";
-      });
-    },
-
-    // Set current page
-    setCurrentPage: (page: number) => {
-      set(({ cards }) => {
-        cards.currentPage = page;
-      });
-    },
-
-    // Set page size
-    setPageSize: (size: number) => {
-      set(({ cards }) => {
-        cards.pageSize = size;
-        cards.currentPage = 1; // Reset to first page
-      });
-    },
-
-    // Get all cards
-    getAllCards: () => get().cards.allCards,
-
-    getFilteredAndSortedCards: () => {
-      const {
-        allCards,
-        searchQuery,
-        rarityFilter,
-        includeBossCards,
-        includeDisabledCards,
-        sortField,
-        sortDirection,
-      } = get().cards;
-      const { raritySource } = get().settings;
-
-      let result = [...allCards];
-
-      // Hide out-of-pool cards unless showAllCards is enabled (client-side filter)
-      if (!get().cards.showAllCards) {
-        result = result.filter((card) => card.inPool);
-      }
-
-      // Hide boss-exclusive cards unless explicitly included
-      if (!includeBossCards) {
-        result = result.filter((card) => !card.fromBoss);
-      }
-
-      // Hide disabled cards unless explicitly included
-      if (!includeDisabledCards) {
-        result = result.filter((card) => !card.isDisabled);
-      }
-
-      // Apply search filter
-      if (searchQuery) {
-        const query = searchQuery.toLowerCase();
-        result = result.filter((card) =>
-          card.name.toLowerCase().includes(query),
-        );
-      }
-
-      // Apply rarity filter using effective rarity for the active source
-      if (rarityFilter !== "all") {
-        result = result.filter(
-          (card) => getEffectiveRarity(card, raritySource) === rarityFilter,
-        );
-      }
-
-      // Apply sorting
-      result.sort((a, b) => {
-        let aValue: string | number;
-        let bValue: string | number;
-
-        switch (sortField) {
-          case "name":
-            aValue = a.name.toLowerCase();
-            bValue = b.name.toLowerCase();
-            break;
-          case "rarity":
-            aValue = getEffectiveRarity(a, raritySource);
-            bValue = getEffectiveRarity(b, raritySource);
-            break;
-          case "stackSize":
-            aValue = a.stackSize;
-            bValue = b.stackSize;
-            break;
-          default:
-            return 0;
-        }
-
-        if (aValue < bValue) return sortDirection === "asc" ? -1 : 1;
-        if (aValue > bValue) return sortDirection === "asc" ? 1 : -1;
-        return 0;
-      });
-
-      return result;
-    },
-
-    // Get paginated cards
-    getPaginatedCards: () => {
-      const { getFilteredAndSortedCards } = get().cards;
-      const { currentPage, pageSize } = get().cards;
-
-      const filtered = getFilteredAndSortedCards();
-      const startIndex = (currentPage - 1) * pageSize;
-      return filtered.slice(startIndex, startIndex + pageSize);
-    },
-
-    // Get total pages
-    getTotalPages: () => {
-      const { getFilteredAndSortedCards, pageSize } = get().cards;
-      const filtered = getFilteredAndSortedCards();
-      return Math.ceil(filtered.length / pageSize);
-    },
-
-    // Get loading state
-    getIsLoading: () => get().cards.isLoading,
-
-    // Get error
-    getError: () => get().cards.error,
-  },
-});
+  };
+};

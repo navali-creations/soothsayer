@@ -14,10 +14,10 @@ export const BossIndicator = ({ fromBoss }: BossIndicatorProps) => {
   return (
     <Tooltip
       as="div"
-      className="absolute -top-5 -right-5 z-100 bg-base-300 rounded-full p-3"
+      className="bg-base-300 rounded-full p-3"
       content="Boss-exclusive card"
     >
-      <GiCrownedSkull className="w-8 h-8 text-warning/70" />
+      <GiCrownedSkull className="w-8 h-8 text-teal-400" />
     </Tooltip>
   );
 };

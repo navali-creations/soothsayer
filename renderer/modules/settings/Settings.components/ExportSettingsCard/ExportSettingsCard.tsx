@@ -30,7 +30,7 @@ const ExportSettingsCard = () => {
   const handleSelectDirectory = useCallback(async () => {
     try {
       const dirPath = await window.electron.selectFile({
-        title: "Select CSV Export Folder",
+        title: "Select Export Folder",
         properties: ["openDirectory"],
       });
 
@@ -60,7 +60,7 @@ const ExportSettingsCard = () => {
               Export folder
             </div>
             <p className="text-xs text-base-content/50">
-              Default folder for CSV save dialogs
+              Default folder for CSV and JSON exports
             </p>
           </div>
           <div>

@@ -1,7 +1,7 @@
 import { promises as fs } from "node:fs";
 import path from "node:path";
 
-import { app, BrowserWindow, dialog, ipcMain } from "electron";
+import { BrowserWindow, dialog, ipcMain } from "electron";
 
 import {
   DataStoreService,
@@ -13,6 +13,7 @@ import {
   SettingsKey,
   SettingsStoreService,
 } from "~/main/modules/settings-store";
+import { prepareExportDirectory } from "~/main/utils/export-directory";
 import {
   assertBoundedString,
   assertGameType,
@@ -410,10 +411,7 @@ class CsvService {
     const scopeSuffix = scope === "all-time" ? "" : `-${scope}`;
     const fileName = `${game}-cards${scopeSuffix}${typeSuffix}-${dateSuffix}.csv`;
     const customExportPath = await this.settingsStore.get("csvExportPath");
-    const exportDir =
-      customExportPath ||
-      path.join(app.getPath("desktop"), "soothsayer-exports");
-    await fs.mkdir(exportDir, { recursive: true });
+    const exportDir = await prepareExportDirectory(customExportPath);
     const defaultPath = path.join(exportDir, fileName);
 
     const result = await dialog.showSaveDialog(mainWindow, {

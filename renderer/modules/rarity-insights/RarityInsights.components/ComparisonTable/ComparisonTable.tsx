@@ -124,7 +124,7 @@ const ComparisonTable = ({ globalFilter }: ComparisonTableProps) => {
   const selectedFilters = useDeferredValue(storeSelectedFilters);
   const parsedResults = useDeferredValue(storeParsedResults);
 
-  const allCards = useBoundStore((s) => s.cards.allCards);
+  const allCards = useBoundStore((s) => s.rarityInsightsComparison.allCards);
   const availableFilters = useBoundStore(
     (s) => s.rarityInsights.availableFilters,
   );
@@ -226,11 +226,11 @@ const ComparisonTable = ({ globalFilter }: ComparisonTableProps) => {
             columnHelper.accessor("fromBoss", {
               id: "fromBoss",
               header: () => (
-                <GiCrownedSkull className="w-4 h-4 text-warning/70" />
+                <GiCrownedSkull className="w-4 h-4 text-teal-400" />
               ),
               cell: (info) =>
                 info.getValue() ? (
-                  <GiCrownedSkull className="w-3.5 h-3.5 text-warning/70 mx-auto" />
+                  <GiCrownedSkull className="w-3.5 h-3.5 text-teal-400 mx-auto" />
                 ) : null,
               size: 40,
               maxSize: 50,

@@ -311,7 +311,17 @@ export const useBoundStore = create<BoundStore>()(
               changelog.hasFetched = false;
 
               // Reset cards
-              cards.allCards = [];
+              state.rarityInsightsComparison.allCards = [];
+              state.rarityInsightsComparison.isLoadingCards = false;
+              state.rarityInsightsComparison.cardsError = null;
+              state.rarityInsightsComparison._cardsRequestId++;
+              cards.page = {
+                cards: [],
+                totalCards: 0,
+                filteredCount: 0,
+                currentPage: 1,
+                totalPages: 0,
+              };
               cards.isLoading = false;
               cards.error = null;
 

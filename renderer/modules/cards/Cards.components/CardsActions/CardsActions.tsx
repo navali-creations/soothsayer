@@ -1,8 +1,5 @@
-import { useCallback, useMemo } from "react";
+import { type ChangeEvent, useCallback, useMemo } from "react";
 import { FiRefreshCw } from "react-icons/fi";
-import { GiCrownedSkull } from "react-icons/gi";
-import { MdBlock } from "react-icons/md";
-import { TbCards } from "react-icons/tb";
 
 import {
   type RaritySourceGroup,
@@ -12,27 +9,28 @@ import {
 } from "~/renderer/components";
 import Tooltip from "~/renderer/components/Tooltip/Tooltip";
 import { useRaritySourceChange } from "~/renderer/hooks/useRaritySourceChange/useRaritySourceChange";
-import { useCards, useRarityInsights, useSettings } from "~/renderer/store";
+import {
+  useCardsSelector,
+  useRarityInsights,
+  useSettings,
+} from "~/renderer/store";
 import { encodeRaritySourceValue } from "~/renderer/utils";
+import type { Rarity } from "~/types/data-stores";
+
+import { CardsFilterMenu } from "../CardsFilterMenu/CardsFilterMenu";
+import { CardsFilterStatus } from "../CardsFilterStatus/CardsFilterStatus";
+import { CardsToggles } from "../CardsToggles/CardsToggles";
 
 interface CardsActionsProps {
   onFilterChange?: () => void;
 }
 
 export const CardsActions = ({ onFilterChange }: CardsActionsProps) => {
-  const {
-    searchQuery,
-    rarityFilter,
-    includeBossCards,
-    includeDisabledCards,
-    showAllCards,
-    setSearchQuery,
-    setRarityFilter,
-    setIncludeBossCards,
-    setIncludeDisabledCards,
-    setShowAllCards,
-    loadCards,
-  } = useCards();
+  const searchQuery = useCardsSelector((cards) => cards.searchQuery);
+  const rarityFilter = useCardsSelector((cards) => cards.rarityFilter);
+  const setSearchQuery = useCardsSelector((cards) => cards.setSearchQuery);
+  const setRarityFilter = useCardsSelector((cards) => cards.setRarityFilter);
+  const loadCards = useCardsSelector((cards) => cards.loadCards);
   const { raritySource, selectedFilterId } = useSettings();
   const {
     isScanning,
@@ -135,6 +133,15 @@ export const CardsActions = ({ onFilterChange }: CardsActionsProps) => {
     return result;
   }, [onlineFilters, localFilters, lastScannedAt, isScanning, scanFilters]);
 
+  const handleRarityFilterChange = (event: ChangeEvent<HTMLSelectElement>) => {
+    setRarityFilter(
+      event.target.value === "all"
+        ? "all"
+        : (parseInt(event.target.value, 10) as Rarity),
+    );
+    onFilterChange?.();
+  };
+
   return (
     <div className="flex flex-col gap-2">
       <div className="flex flex-wrap gap-2">
@@ -161,12 +168,8 @@ export const CardsActions = ({ onFilterChange }: CardsActionsProps) => {
         <select
           className="select select-sm select-bordered w-37.5"
           value={rarityFilter}
-          onChange={(e) => {
-            setRarityFilter(
-              e.target.value === "all" ? "all" : parseInt(e.target.value, 10),
-            );
-            onFilterChange?.();
-          }}
+          aria-label="Card rarity"
+          onChange={handleRarityFilterChange}
         >
           <option value="all">All Rarities</option>
           <option value="1">Extremely Rare</option>
@@ -174,56 +177,11 @@ export const CardsActions = ({ onFilterChange }: CardsActionsProps) => {
           <option value="3">Less Common</option>
           <option value="4">Common</option>
         </select>
+        <CardsFilterMenu />
       </div>
 
-      {/* Pool, boss cards & disabled cards toggles */}
-      <div className="flex justify-end gap-4">
-        <label className="label cursor-pointer gap-2">
-          <input
-            type="checkbox"
-            className="checkbox checkbox-xs checkbox-info w-3.5 h-3.5"
-            checked={showAllCards}
-            onChange={(e) => {
-              setShowAllCards(e.target.checked);
-              onFilterChange?.();
-            }}
-          />
-          <span className="label-text text-sm inline-flex items-center gap-1">
-            <TbCards className="w-3.5 h-3.5 text-info/70" />
-            Show all cards
-          </span>
-        </label>
-        <label className="label cursor-pointer gap-2">
-          <input
-            type="checkbox"
-            className="checkbox checkbox-xs checkbox-warning w-3.5 h-3.5"
-            checked={includeBossCards}
-            onChange={(e) => {
-              setIncludeBossCards(e.target.checked);
-              onFilterChange?.();
-            }}
-          />
-          <span className="label-text text-sm inline-flex items-center gap-1">
-            <GiCrownedSkull className="w-3.5 h-3.5 text-warning/70" />
-            Include boss cards
-          </span>
-        </label>
-        <label className="label cursor-pointer gap-2">
-          <input
-            type="checkbox"
-            className="checkbox checkbox-xs checkbox-error w-3.5 h-3.5"
-            checked={includeDisabledCards}
-            onChange={(e) => {
-              setIncludeDisabledCards(e.target.checked);
-              onFilterChange?.();
-            }}
-          />
-          <span className="label-text text-sm inline-flex items-center gap-1">
-            <MdBlock className="w-3.5 h-3.5 text-error/70" />
-            Include disabled cards
-          </span>
-        </label>
-      </div>
+      <CardsToggles onFilterChange={onFilterChange} />
+      <CardsFilterStatus />
     </div>
   );
 };

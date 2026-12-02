@@ -25,13 +25,12 @@ vi.mock("@tanstack/react-router", async () => {
 });
 
 vi.mock("../CardGridItem/CardGridItem", () => ({
-  default: ({ card, onNavigate, showAllCards }: any) => (
+  default: ({ card, onNavigate }: any) => (
     <li
       data-testid={`card-item-${card.name}`}
       onClick={() => onNavigate(card.name)}
     >
       {card.name}
-      {showAllCards && !card.inPool && <span>Not in league pool</span>}
     </li>
   ),
 }));
@@ -50,7 +49,7 @@ function setupStore(
     currentPage?: number;
     searchQuery?: string;
     rarityFilter?: string | number;
-    includeBossCards?: boolean;
+    bossOnly?: boolean;
     sortField?: string;
     sortDirection?: string;
     raritySource?: string;
@@ -58,10 +57,14 @@ function setupStore(
 ) {
   mockUseBoundStore.mockReturnValue({
     cards: {
+      page: { cards: [] },
+      isLoading: false,
+      error: null,
+      loadCards: vi.fn(),
       currentPage: overrides.currentPage ?? 1,
       searchQuery: overrides.searchQuery ?? "",
       rarityFilter: overrides.rarityFilter ?? "all",
-      includeBossCards: overrides.includeBossCards ?? false,
+      bossOnly: overrides.bossOnly ?? false,
       sortField: overrides.sortField ?? "name",
       sortDirection: overrides.sortDirection ?? "asc",
     },
@@ -73,6 +76,12 @@ function setupStore(
 
 // ─── Tests ─────────────────────────────────────────────────────────────────
 
+function renderGrid(cards: ReturnType<typeof makeDivinationCardRow>[]) {
+  const state = mockUseBoundStore() as any;
+  state.cards.page.cards = cards;
+  return renderWithProviders(<CardsGrid />);
+}
+
 describe("CardsGrid", () => {
   afterEach(() => {
     vi.restoreAllMocks();
@@ -82,14 +91,14 @@ describe("CardsGrid", () => {
   describe("empty state", () => {
     it('shows "No Cards Found" when cards array is empty', () => {
       setupStore();
-      renderWithProviders(<CardsGrid cards={[]} />);
+      renderGrid([]);
 
       expect(screen.getByText("No Cards Found")).toBeInTheDocument();
     });
 
     it('shows "Try adjusting your filters" hint when cards array is empty', () => {
       setupStore();
-      renderWithProviders(<CardsGrid cards={[]} />);
+      renderGrid([]);
 
       expect(
         screen.getByText("Try adjusting your filters"),
@@ -98,7 +107,7 @@ describe("CardsGrid", () => {
 
     it("does not render any card components when empty", () => {
       setupStore();
-      renderWithProviders(<CardsGrid cards={[]} />);
+      renderGrid([]);
 
       expect(screen.queryByTestId(/^card-item-/)).not.toBeInTheDocument();
     });
@@ -113,7 +122,7 @@ describe("CardsGrid", () => {
         makeDivinationCardRow({ id: "3", name: "The Fiend" }),
       ];
 
-      renderWithProviders(<CardsGrid cards={cards} />);
+      renderGrid(cards);
 
       expect(screen.getByTestId("card-item-The Doctor")).toBeInTheDocument();
       expect(
@@ -132,7 +141,7 @@ describe("CardsGrid", () => {
         makeDivinationCardRow({ id: "5", name: "Card E" }),
       ];
 
-      renderWithProviders(<CardsGrid cards={cards} />);
+      renderGrid(cards);
 
       const renderedCards = screen.getAllByTestId(/^card-item-/);
       expect(renderedCards).toHaveLength(5);
@@ -142,7 +151,7 @@ describe("CardsGrid", () => {
       setupStore();
       const cards = [makeDivinationCardRow({ id: "1", name: "The Patient" })];
 
-      renderWithProviders(<CardsGrid cards={cards} />);
+      renderGrid(cards);
 
       expect(screen.getByTestId("card-item-The Patient")).toBeInTheDocument();
     });
@@ -156,7 +165,7 @@ describe("CardsGrid", () => {
         makeDivinationCardRow({ id: "2", name: "The Nurse" }),
       ];
 
-      const { container } = renderWithProviders(<CardsGrid cards={cards} />);
+      const { container } = renderGrid(cards);
 
       const grid = container.querySelector("ul");
       expect(grid).toBeInTheDocument();
@@ -170,7 +179,7 @@ describe("CardsGrid", () => {
         makeDivinationCardRow({ id: "2", name: "The Nurse" }),
       ];
 
-      const { container } = renderWithProviders(<CardsGrid cards={cards} />);
+      const { container } = renderGrid(cards);
 
       const listItems = container.querySelectorAll("li");
       expect(listItems).toHaveLength(2);
@@ -182,7 +191,7 @@ describe("CardsGrid", () => {
       setupStore();
       const cards = [makeDivinationCardRow({ id: "1", name: "The Doctor" })];
 
-      const { user } = renderWithProviders(<CardsGrid cards={cards} />);
+      const { user } = renderGrid(cards);
 
       // Click the wrapper div containing the card
       await user.click(screen.getByTestId("card-item-The Doctor"));
@@ -201,7 +210,7 @@ describe("CardsGrid", () => {
       setupStore();
       const cards = [makeDivinationCardRow({ id: "1", name: "The Doctor" })];
 
-      renderWithProviders(<CardsGrid cards={cards} />);
+      renderGrid(cards);
 
       expect(screen.queryByText("No Cards Found")).not.toBeInTheDocument();
     });

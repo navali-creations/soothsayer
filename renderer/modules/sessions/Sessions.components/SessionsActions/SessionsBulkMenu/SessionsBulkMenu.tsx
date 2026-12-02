@@ -1,4 +1,4 @@
-import { FiDownload, FiMoreHorizontal, FiTrash2 } from "react-icons/fi";
+import { FiMoreHorizontal, FiTrash2, FiUpload } from "react-icons/fi";
 
 import { useSessions } from "~/renderer/store";
 
@@ -37,7 +37,7 @@ export const SessionsBulkMenu = () => {
             className="w-full justify-between gap-3 py-2"
             onClick={handleSimpleExport}
           >
-            <FiDownload className="shrink-0" size={14} />
+            <FiUpload className="shrink-0" size={14} aria-hidden="true" />
             <span className="flex min-w-0 flex-col items-end text-right leading-tight">
               <span>Export Simple CSV</span>
               <span
@@ -56,7 +56,7 @@ export const SessionsBulkMenu = () => {
             className="w-full justify-between gap-3 py-2"
             onClick={handleRichExport}
           >
-            <FiDownload className="shrink-0" size={14} />
+            <FiUpload className="shrink-0" size={14} aria-hidden="true" />
             <span className="flex min-w-0 flex-col items-end text-right leading-tight">
               <span>Export Rich CSV</span>
               <span

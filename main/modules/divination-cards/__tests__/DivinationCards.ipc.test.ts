@@ -1,3 +1,4 @@
+import type { WebContents } from "electron";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import {
@@ -8,6 +9,7 @@ import {
   getIpcHandler,
 } from "~/main/modules/__test-utils__/mock-factories";
 import { resetSingleton } from "~/main/modules/__test-utils__/singleton-helper";
+import { registerTrustedWebContents } from "~/main/utils/ipc-validation";
 
 // ─── Hoisted mock functions ──────────────────────────────────────────────────
 const {
@@ -130,6 +132,7 @@ vi.mock("~/main/modules/settings-store", () =>
 // ─── Mock DivinationCardsRepository ──────────────────────────────────────────
 vi.mock("../DivinationCards.repository", () => ({
   DivinationCardsRepository: class MockDivinationCardsRepository {
+    getHiddenCardNames = vi.fn().mockResolvedValue(new Set(["The Doctor"]));
     getAllByGame = mockRepositoryGetAllByGame;
     getById = mockRepositoryGetById;
     getByName = mockRepositoryGetByName;
@@ -296,6 +299,78 @@ describe("DivinationCardsService — IPC handlers and initialization", () => {
 
   // ─── Singleton ────────────────────────────────────────────────────────
 
+  describe("prepared-page IPC", () => {
+    const options = {
+      searchQuery: "",
+      rarityFilter: "all",
+      bossOnly: false,
+      disabledOnly: false,
+      hiddenOnly: false,
+      sortField: "name",
+      sortDirection: "asc",
+      currentPage: 1,
+      pageSize: 20,
+    };
+    it("returns prepared rows and counts for the trusted main window", async () => {
+      registerTrustedWebContents({ id: 1 } as WebContents);
+      const handler = getIpcHandler(mockIpcHandle, "divination-cards:get-page");
+      const result = await handler({ sender: { id: 1 } }, "poe1", options);
+      expect(result).toMatchObject({
+        success: true,
+        totalCards: 1,
+        filteredCount: 1,
+        currentPage: 1,
+        totalPages: 1,
+      });
+      expect(result.cards[0]).toMatchObject({
+        name: "The Doctor",
+        hideIndefinitely: true,
+      });
+    });
+    it("loads PoE 2 cards without a league when none is selected", async () => {
+      registerTrustedWebContents({ id: 1 } as WebContents);
+      mockSettingsGet.mockResolvedValue(null);
+      const handler = getIpcHandler(mockIpcHandle, "divination-cards:get-page");
+      expect(
+        await handler({ sender: { id: 1 } }, "poe2", options),
+      ).toMatchObject({ success: true });
+      expect(mockSettingsGet).toHaveBeenCalledWith("poe2SelectedLeague");
+      expect(mockRepositoryGetAllByGame).toHaveBeenCalledWith(
+        "poe2",
+        undefined,
+        null,
+        false,
+      );
+    });
+    it("rejects unsafe senders, games, and pagination before reading cards", async () => {
+      registerTrustedWebContents({ id: 1 } as WebContents);
+      const handler = getIpcHandler(mockIpcHandle, "divination-cards:get-page");
+      expect(
+        await handler({ sender: { id: 2 } }, "poe1", options),
+      ).toMatchObject({ success: false });
+      expect(
+        await handler({ sender: { id: 1 } }, "invalid", options),
+      ).toMatchObject({ success: false });
+      expect(
+        await handler({ sender: { id: 1 } }, "poe1", {
+          ...options,
+          pageSize: 201,
+        }),
+      ).toMatchObject({ success: false });
+      expect(mockRepositoryGetAllByGame).not.toHaveBeenCalled();
+    });
+    it("sanitizes query failures", async () => {
+      registerTrustedWebContents({ id: 1 } as WebContents);
+      mockRepositoryGetAllByGame.mockRejectedValueOnce(
+        new Error("private database details"),
+      );
+      const handler = getIpcHandler(mockIpcHandle, "divination-cards:get-page");
+      const result = await handler({ sender: { id: 1 } }, "poe1", options);
+      expect(result.success).toBe(false);
+      expect(result.error).not.toContain("private database details");
+    });
+  });
+
   describe("singleton", () => {
     it("should return the same instance on repeated calls", () => {
       const instance1 = DivinationCardsService.getInstance();
@@ -333,6 +408,17 @@ describe("DivinationCardsService — IPC handlers and initialization", () => {
   // ─── GetAll handler ───────────────────────────────────────────────────
 
   describe("GetAll handler", () => {
+    it("returns a safe failure when the catalogue query rejects", async () => {
+      mockRepositoryGetAllByGame.mockRejectedValueOnce(
+        new Error("private database details"),
+      );
+      const handler = getIpcHandler(mockIpcHandle, "divination-cards:get-all");
+      expect(await handler({}, "poe1")).toEqual({
+        success: false,
+        error: "Unable to load cards",
+      });
+    });
+
     it("should return all cards for a valid game type", async () => {
       const handler = getIpcHandler(mockIpcHandle, "divination-cards:get-all");
       const result = await handler({}, "poe1");

@@ -1,17 +1,16 @@
 import clsx from "clsx";
+import type { MouseEvent } from "react";
 
-import { useCards } from "~/renderer/store";
+import { useCardsSelector } from "~/renderer/store";
 
 interface CardsPaginationProps {
-  totalPages: number;
   onPageChange?: () => void;
 }
 
-export const CardsPagination = ({
-  totalPages,
-  onPageChange,
-}: CardsPaginationProps) => {
-  const { currentPage, setCurrentPage } = useCards();
+export const CardsPagination = ({ onPageChange }: CardsPaginationProps) => {
+  const currentPage = useCardsSelector((cards) => cards.currentPage);
+  const totalPages = useCardsSelector((cards) => cards.page.totalPages);
+  const setCurrentPage = useCardsSelector((cards) => cards.setCurrentPage);
 
   if (totalPages <= 1) {
     return null;
@@ -21,12 +20,17 @@ export const CardsPagination = ({
     setCurrentPage(page);
     onPageChange?.();
   };
+  const handlePrevious = () => goToPage(Math.max(1, currentPage - 1));
+  const handleNext = () => goToPage(Math.min(totalPages, currentPage + 1));
+  const handlePage = (event: MouseEvent<HTMLButtonElement>) =>
+    goToPage(Number(event.currentTarget.value));
 
   return (
     <div className="flex items-center justify-center gap-2">
       <button
+        type="button"
         className="btn btn-sm"
-        onClick={() => goToPage(Math.max(1, currentPage - 1))}
+        onClick={handlePrevious}
         disabled={currentPage === 1}
       >
         Previous
@@ -47,12 +51,14 @@ export const CardsPagination = ({
 
           return (
             <button
+              type="button"
               key={pageNum}
+              value={pageNum}
               className={clsx(
                 "btn btn-sm",
                 currentPage === pageNum && "btn-primary",
               )}
-              onClick={() => goToPage(pageNum)}
+              onClick={handlePage}
             >
               {pageNum}
             </button>
@@ -61,8 +67,9 @@ export const CardsPagination = ({
       </div>
 
       <button
+        type="button"
         className="btn btn-sm"
-        onClick={() => goToPage(Math.min(totalPages, currentPage + 1))}
+        onClick={handleNext}
         disabled={currentPage === totalPages}
       >
         Next

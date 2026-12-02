@@ -10,6 +10,8 @@ enum CurrentSessionChannel {
   GetTimeline = "current-session:get-timeline",
   UpdateCardPriceVisibility = "current-session:update-card-price-visibility",
   SetCardHiddenIndefinitely = "current-session:set-card-hidden-indefinitely",
+  ExportCardFilterConfig = "current-session:export-card-filter-config",
+  ImportCardFilterConfig = "current-session:import-card-filter-config",
   GetCardPriceThreshold = "current-session:get-card-price-threshold",
   SetCardPriceThreshold = "current-session:set-card-price-threshold",
   GetStackedDeckPriceOverride = "current-session:get-stacked-deck-price-override",

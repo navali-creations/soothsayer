@@ -176,6 +176,12 @@ export function createElectronMock() {
       getTimeline: vi.fn().mockResolvedValue(null),
       updateCardPriceVisibility: vi.fn().mockResolvedValue({ success: true }),
       setCardHiddenIndefinitely: vi.fn().mockResolvedValue({ success: true }),
+      exportCardFilterConfig: vi
+        .fn()
+        .mockResolvedValue({ success: true, count: 0, skipped: 0 }),
+      importCardFilterConfig: vi
+        .fn()
+        .mockResolvedValue({ success: true, count: 0, skipped: 0 }),
       getCardPriceThreshold: vi.fn().mockResolvedValue(0),
       getStackedDeckPriceOverride: vi.fn().mockResolvedValue(null),
       setStackedDeckPriceOverride: vi.fn().mockResolvedValue({ success: true }),
@@ -307,6 +313,13 @@ export function createElectronMock() {
 
     // ── Divination Cards ───────────────────────────────────────────────
     divinationCards: {
+      getPage: vi.fn().mockResolvedValue({
+        cards: [],
+        totalCards: 0,
+        filteredCount: 0,
+        currentPage: 1,
+        totalPages: 0,
+      }),
       getAll: vi.fn().mockResolvedValue([]),
       getById: vi.fn().mockResolvedValue(null),
       getByName: vi.fn().mockResolvedValue(null),

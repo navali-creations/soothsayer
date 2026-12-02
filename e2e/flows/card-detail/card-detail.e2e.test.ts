@@ -55,7 +55,7 @@ async function goToCardsGrid(page: Page) {
   await navigateTo(page, "/cards");
   await waitForRoute(page, "/cards", 10_000);
   await page
-    .locator("main ul > li")
+    .locator('ul[aria-label="Divination cards"] > li')
     .first()
     .waitFor({ state: "visible", timeout: 10_000 });
 }
@@ -383,7 +383,7 @@ test.describe("Card Detail Page", () => {
 
       // Cards are rendered as <li> → <div class="cursor-pointer" onClick={navigate}>
       const firstCardClickable = page
-        .locator("main ul > li")
+        .locator('ul[aria-label="Divination cards"] > li')
         .first()
         .locator(".cursor-pointer")
         .first();

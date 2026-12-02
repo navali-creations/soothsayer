@@ -19,6 +19,7 @@ import { processRewardHtml } from "./utils/htmlProcessor/htmlProcessor";
 
 const DivinationCard = memo(function DivinationCard({
   card,
+  children,
 }: DivinationCardProps) {
   const cardRef = useRef<HTMLDivElement>(null);
   const { mousePos, isHovered, rotateX, rotateY } =
@@ -118,8 +119,11 @@ const DivinationCard = memo(function DivinationCard({
           flavourHtml={flavourHtml}
         />
       </div>
-      <BossIndicator fromBoss={fromBoss} />
-      <DisabledIndicator isDisabled={isDisabled} />
+      <div className="absolute -top-5 -right-5 z-100 flex flex-col gap-2">
+        <BossIndicator fromBoss={fromBoss} />
+        <DisabledIndicator isDisabled={isDisabled} />
+        {children}
+      </div>
     </div>
   );
 });

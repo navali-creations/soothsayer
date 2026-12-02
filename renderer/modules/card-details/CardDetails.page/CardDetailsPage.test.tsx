@@ -16,7 +16,8 @@ vi.mock("~/renderer/store", () => ({
 const { mockUseParams, mockBoundStoreState } = vi.hoisted(() => ({
   mockUseParams: vi.fn(() => ({ cardSlug: "test-card" })),
   mockBoundStoreState: {
-    cards: { allCards: [] as any[] },
+    cards: { page: { cards: [] as any[] } },
+    rarityInsightsComparison: { allCards: [] as any[] },
     sessionDetails: { session: null as any },
     currentSession: {
       poe1Session: null as any,
@@ -162,7 +163,7 @@ function renderPage(overrides: Record<string, any> = {}) {
 afterEach(() => {
   vi.restoreAllMocks();
   mockUseParams.mockReturnValue({ cardSlug: "test-card" });
-  mockBoundStoreState.cards.allCards = [];
+  mockBoundStoreState.rarityInsightsComparison.allCards = [];
   mockBoundStoreState.sessionDetails.session = null;
   mockBoundStoreState.currentSession.poe1Session = null;
   mockBoundStoreState.currentSession.poe2Session = null;
@@ -191,7 +192,7 @@ describe("CardDetailsPage — loading state", () => {
   });
 
   it("uses cached cards-page metadata while analytics load", () => {
-    mockBoundStoreState.cards.allCards = [
+    mockBoundStoreState.rarityInsightsComparison.allCards = [
       {
         id: "poe1_test-card",
         name: "Test Card",

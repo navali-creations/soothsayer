@@ -24,7 +24,10 @@ export const useCardDetailsPreview = ({
   cardSlug,
   relatedCards,
 }: UseCardDetailsPreviewOptions): CardPreview | null => {
-  const allCards = useBoundStore((state) => state.cards.allCards);
+  const allCards = useBoundStore(
+    (state) => state.rarityInsightsComparison.allCards,
+  );
+  const pageCards = useBoundStore((state) => state.cards.page.cards);
   const sessionDetails = useBoundStore((state) => state.sessionDetails.session);
   const currentSession = useBoundStore((state) =>
     game === "poe1"
@@ -34,10 +37,17 @@ export const useCardDetailsPreview = ({
   const cardKey = `${game}:${cardSlug}`;
 
   const previewCandidate = useMemo(() => {
-    const cardsPageCard = allCards.find(
-      (candidate) =>
-        candidate.game === game && cardNameToSlug(candidate.name) === cardSlug,
-    );
+    const cardsPageCard =
+      pageCards.find(
+        (candidate) =>
+          candidate.game === game &&
+          cardNameToSlug(candidate.name) === cardSlug,
+      ) ??
+      allCards.find(
+        (candidate) =>
+          candidate.game === game &&
+          cardNameToSlug(candidate.name) === cardSlug,
+      );
     if (cardsPageCard) {
       return {
         card: {
@@ -73,7 +83,15 @@ export const useCardDetailsPreview = ({
     return relatedCard
       ? ({ card: toCardEntry(relatedCard), inPool: true } satisfies CardPreview)
       : null;
-  }, [allCards, cardSlug, currentSession, game, relatedCards, sessionDetails]);
+  }, [
+    allCards,
+    pageCards,
+    cardSlug,
+    currentSession,
+    game,
+    relatedCards,
+    sessionDetails,
+  ]);
 
   const retainedPreviewRef = useRef<{
     cardKey: string;

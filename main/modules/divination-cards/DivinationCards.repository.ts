@@ -37,6 +37,15 @@ const BASE_CARD_COLUMNS = [
  * Handles all database operations using Kysely
  */
 export class DivinationCardsRepository {
+  async getHiddenCardNames(game: "poe1" | "poe2"): Promise<Set<string>> {
+    const rows = await this.kysely
+      .selectFrom("card_price_preferences")
+      .select("card_name")
+      .where("game", "=", game)
+      .where("hide_indefinitely", "=", 1)
+      .execute();
+    return new Set(rows.map((row) => row.card_name));
+  }
   constructor(private kysely: Kysely<Database>) {}
 
   /**

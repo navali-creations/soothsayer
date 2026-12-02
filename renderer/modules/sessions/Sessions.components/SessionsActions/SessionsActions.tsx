@@ -1,5 +1,5 @@
 import { type ChangeEvent, useCallback, useEffect } from "react";
-import { FiDownload, FiTrash2, FiX } from "react-icons/fi";
+import { FiTrash2, FiUpload, FiX } from "react-icons/fi";
 
 import { Flex, Search } from "~/renderer/components";
 import { useDebounce } from "~/renderer/hooks";
@@ -225,7 +225,7 @@ export const SessionsActions = () => {
                 disabled={selectedCount === 0}
                 onClick={handleExport}
               >
-                <FiDownload size={14} />
+                <FiUpload size={14} aria-hidden="true" />
                 {exportLabel}
               </button>
             )}

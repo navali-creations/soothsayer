@@ -43,7 +43,7 @@ vi.mock("~/renderer/components", () => ({
 
 vi.mock("react-icons/fi", () => ({
   FiArrowLeft: () => <span data-testid="icon-arrow-left" />,
-  FiDownload: () => <span data-testid="icon-download" />,
+  FiUpload: () => <span data-testid="icon-upload" />,
 }));
 
 vi.mock("react-icons/gi", () => ({
@@ -93,7 +93,7 @@ describe("SessionDetailsActions", () => {
     );
 
     const exportButton = screen.getByRole("button", { name: /Export CSV/i });
-    expect(screen.getByTestId("icon-download")).toBeInTheDocument();
+    expect(screen.getByTestId("icon-upload")).toBeInTheDocument();
 
     await user.click(exportButton);
     expect(onExportCsv).toHaveBeenCalledTimes(1);

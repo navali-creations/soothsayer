@@ -1,6 +1,7 @@
 import type { SortingState } from "@tanstack/react-table";
 import type { StateCreator } from "zustand";
 
+import type { DivinationCardDTO } from "~/main/modules/divination-cards/DivinationCards.dto";
 import type { DiscoveredRarityInsightsDTO } from "~/main/modules/rarity-insights/RarityInsights.dto";
 import type { BoundStore } from "~/renderer/store/store.types";
 import type { FilterTheme } from "~/renderer/utils";
@@ -46,6 +47,11 @@ export interface ComparisonRow {
 
 export interface RarityInsightsComparisonSlice {
   rarityInsightsComparison: {
+    allCards: DivinationCardDTO[];
+    isLoadingCards: boolean;
+    cardsError: string | null;
+    _cardsRequestId: number;
+    loadCards: () => Promise<void>;
     // State
     selectedFilters: string[];
     parsedResults: Map<string, ParsedRarityInsightsRarities>;
@@ -106,6 +112,41 @@ export const createRarityInsightsComparisonSlice: StateCreator<
   RarityInsightsComparisonSlice
 > = (set, get) => ({
   rarityInsightsComparison: {
+    allCards: [],
+    isLoadingCards: false,
+    cardsError: null,
+    _cardsRequestId: 0,
+    loadCards: async () => {
+      const settings = get().settings;
+      const game = settings.getSelectedGame();
+      const league = settings.getActiveGameViewSelectedLeague();
+      const requestId = get().rarityInsightsComparison._cardsRequestId + 1;
+      set(({ rarityInsightsComparison }) => {
+        rarityInsightsComparison._cardsRequestId = requestId;
+        rarityInsightsComparison.isLoadingCards = true;
+        rarityInsightsComparison.cardsError = null;
+      });
+      const isCurrent = () =>
+        requestId === get().rarityInsightsComparison._cardsRequestId &&
+        game === get().settings.getSelectedGame() &&
+        league === get().settings.getActiveGameViewSelectedLeague();
+      try {
+        const cards = await window.electron.divinationCards.getAll(game, false);
+        if (!isCurrent()) return;
+        set(({ rarityInsightsComparison }) => {
+          rarityInsightsComparison.allCards = cards;
+          rarityInsightsComparison.isLoadingCards = false;
+        });
+        _diffsCacheVersion++;
+      } catch {
+        if (!isCurrent()) return;
+        set(({ rarityInsightsComparison }) => {
+          rarityInsightsComparison.isLoadingCards = false;
+          rarityInsightsComparison.cardsError =
+            "Unable to load card comparison data.";
+        });
+      }
+    },
     // Initial state
     selectedFilters: [],
     parsedResults: new Map(),
@@ -409,6 +450,10 @@ export const createRarityInsightsComparisonSlice: StateCreator<
     reset: () => {
       set(
         ({ rarityInsightsComparison }) => {
+          rarityInsightsComparison.allCards = [];
+          rarityInsightsComparison.isLoadingCards = false;
+          rarityInsightsComparison.cardsError = null;
+          rarityInsightsComparison._cardsRequestId++;
           rarityInsightsComparison.selectedFilters = [];
           rarityInsightsComparison.parsedResults = new Map();
           rarityInsightsComparison.filterThemes = new Map();
@@ -447,7 +492,7 @@ export const createRarityInsightsComparisonSlice: StateCreator<
     },
 
     getDifferences: () => {
-      const { rarityInsightsComparison, cards } = get();
+      const { rarityInsightsComparison } = get();
       const { selectedFilters, parsedResults } = rarityInsightsComparison;
 
       // Build a lightweight cache key from the inputs that drive the diff.
@@ -462,7 +507,7 @@ export const createRarityInsightsComparisonSlice: StateCreator<
           p ? `${id}:${p.totalCards}:${p.rarities.size}` : `${id}:-`,
         );
       }
-      keyParts.push(`cards:${cards.allCards.length}`);
+      keyParts.push(`cards:${rarityInsightsComparison.allCards.length}`);
       keyParts.push(`v:${_diffsCacheVersion}`);
       const cacheKey = keyParts.join("|");
 
@@ -481,7 +526,7 @@ export const createRarityInsightsComparisonSlice: StateCreator<
       }
 
       const diffs = new Set<string>();
-      for (const card of cards.allCards) {
+      for (const card of rarityInsightsComparison.allCards) {
         const ninjaRarity = card.rarity;
         // A card is "different" if ANY selected filter disagrees with poe.ninja
         for (const p of parsed) {

@@ -29,12 +29,12 @@ const ComparisonToolbar = () => {
       <label className="label cursor-pointer gap-2">
         <input
           type="checkbox"
-          className="checkbox checkbox-xs checkbox-warning"
+          className="checkbox checkbox-xs checkbox-warning [--input-color:var(--color-teal-400)]"
           checked={includeBossCards}
           onChange={(e) => setIncludeBossCards(e.target.checked)}
         />
         <span className="label-text text-sm inline-flex items-center gap-1">
-          <GiCrownedSkull className="w-3.5 h-3.5 text-warning/70" />
+          <GiCrownedSkull className="w-3.5 h-3.5 text-teal-400" />
           Include boss cards
         </span>
       </label>

@@ -3,29 +3,22 @@ import { motion } from "motion/react";
 import { useCallback } from "react";
 import { GiCardRandom } from "react-icons/gi";
 
-import { useCards, useSettings } from "~/renderer/store";
+import { useCardsSelector, useSettingsSelector } from "~/renderer/store";
 import { cardNameToSlug } from "~/renderer/utils";
 
-import type { DivinationCardRow } from "../../Cards.types";
 import CardGridItem from "../CardGridItem/CardGridItem";
 
-interface CardsGridProps {
-  cards: DivinationCardRow[];
-}
-
-export const CardsGrid = ({ cards }: CardsGridProps) => {
+export const CardsGrid = () => {
   const navigate = useNavigate();
-  const {
-    currentPage,
-    searchQuery,
-    rarityFilter,
-    includeBossCards,
-    includeDisabledCards,
-    showAllCards,
-    sortField,
-    sortDirection,
-  } = useCards();
-  const { raritySource } = useSettings();
+  const cards = useCardsSelector((state) => state.page.cards);
+  const error = useCardsSelector((state) => state.error);
+  const isLoading = useCardsSelector((state) => state.isLoading);
+  const loadCards = useCardsSelector((state) => state.loadCards);
+  const raritySource = useSettingsSelector((settings) => settings.raritySource);
+  const gridKey = useCardsSelector(
+    (state) =>
+      `${state.currentPage}-${state.searchQuery}-${state.rarityFilter}-${state.bossOnly}-${state.disabledOnly}-${state.hiddenOnly}-${state.sortField}-${state.sortDirection}`,
+  );
 
   const handleNavigate = useCallback(
     (cardName: string) => {
@@ -37,8 +30,22 @@ export const CardsGrid = ({ cards }: CardsGridProps) => {
     [navigate],
   );
 
-  // Create a unique key that changes when filters/page change to force re-animation
-  const gridKey = `${currentPage}-${searchQuery}-${rarityFilter}-${includeBossCards}-${includeDisabledCards}-${showAllCards}-${sortField}-${sortDirection}-${raritySource}`;
+  const handleRetry = () => void loadCards();
+  if (error)
+    return (
+      <div role="alert" className="p-6 text-center">
+        <p>{error}</p>
+        <button type="button" className="btn btn-sm mt-3" onClick={handleRetry}>
+          Retry
+        </button>
+      </div>
+    );
+  if (isLoading && cards.length === 0)
+    return (
+      <div role="status" className="p-6 text-center">
+        Loading cards...
+      </div>
+    );
 
   if (cards.length === 0) {
     return (
@@ -62,6 +69,8 @@ export const CardsGrid = ({ cards }: CardsGridProps) => {
   return (
     <ul
       key={gridKey}
+      aria-label="Divination cards"
+      aria-busy={isLoading}
       className="p-1.5 grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5 gap-6 pb-4 overflow-hidden"
     >
       {cards.map((card) => (
@@ -69,7 +78,6 @@ export const CardsGrid = ({ cards }: CardsGridProps) => {
           key={`${gridKey}-${card.id}`}
           card={card}
           raritySource={raritySource}
-          showAllCards={showAllCards}
           gridKey={gridKey}
           onNavigate={handleNavigate}
         />

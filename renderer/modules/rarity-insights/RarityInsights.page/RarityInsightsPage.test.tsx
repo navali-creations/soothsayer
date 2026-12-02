@@ -4,7 +4,6 @@ import {
   waitFor,
 } from "~/renderer/__test-setup__/render";
 import {
-  useCards,
   usePoeNinja,
   useRarityInsights,
   useRarityInsightsComparison,
@@ -17,7 +16,6 @@ import RarityInsightsPage from "./RarityInsights.page";
 
 vi.mock("~/renderer/store", () => ({
   useRarityInsights: vi.fn(),
-  useCards: vi.fn(),
   useSettings: vi.fn(),
   useRarityInsightsComparison: vi.fn(),
   usePoeNinja: vi.fn(),
@@ -70,11 +68,6 @@ function createMockState(overrides: Record<string, any> = {}) {
       scanFilters: vi.fn(),
       ...overrides.rarityInsights,
     },
-    cards: {
-      isLoading: false,
-      loadCards: vi.fn().mockResolvedValue(undefined),
-      ...overrides.cards,
-    },
     settings: {
       selectedFilterId: "f1",
       getSelectedGame: vi.fn(() => "poe1"),
@@ -82,6 +75,9 @@ function createMockState(overrides: Record<string, any> = {}) {
       ...overrides.settings,
     },
     rarityInsightsComparison: {
+      isLoadingCards: overrides.catalogue?.isLoading ?? false,
+      loadCards: vi.fn().mockResolvedValue(undefined),
+      cardsError: null,
       selectedFilters: ["f1"],
       toggleFilter: vi.fn(),
       reset: vi.fn(),
@@ -101,7 +97,6 @@ function createMockState(overrides: Record<string, any> = {}) {
 function setupStore(overrides: Record<string, any> = {}) {
   const mockState = createMockState(overrides);
   vi.mocked(useRarityInsights).mockReturnValue(mockState.rarityInsights as any);
-  vi.mocked(useCards).mockReturnValue(mockState.cards as any);
   vi.mocked(useSettings).mockReturnValue(mockState.settings as any);
   vi.mocked(useRarityInsightsComparison).mockReturnValue(
     mockState.rarityInsightsComparison as any,
@@ -164,7 +159,7 @@ describe("RarityInsightsPage", () => {
 
   describe("loading states", () => {
     it("shows cards loading overlay when isLoadingCards is true", () => {
-      setupStore({ cards: { isLoading: true } });
+      setupStore({ catalogue: { isLoading: true } });
       renderWithProviders(<RarityInsightsPage />);
 
       expect(screen.getByTestId("cards-loading")).toBeInTheDocument();
@@ -172,7 +167,7 @@ describe("RarityInsightsPage", () => {
     });
 
     it("does not show loading overlay when isLoadingCards is false", () => {
-      setupStore({ cards: { isLoading: false } });
+      setupStore({ catalogue: { isLoading: false } });
       renderWithProviders(<RarityInsightsPage />);
 
       expect(screen.queryByTestId("cards-loading")).not.toBeInTheDocument();
@@ -259,7 +254,7 @@ describe("RarityInsightsPage", () => {
           "poe1",
           "Settlers",
         );
-        expect(mockState.cards.loadCards).toHaveBeenCalled();
+        expect(mockState.rarityInsightsComparison.loadCards).toHaveBeenCalled();
       });
     });
 
@@ -373,7 +368,9 @@ describe("RarityInsightsPage", () => {
       });
       renderWithProviders(<RarityInsightsPage />);
 
-      expect(mockState.cards.loadCards).not.toHaveBeenCalled();
+      expect(
+        mockState.rarityInsightsComparison.loadCards,
+      ).not.toHaveBeenCalled();
     });
 
     it("does not call checkRefreshStatus when league is undefined", () => {
