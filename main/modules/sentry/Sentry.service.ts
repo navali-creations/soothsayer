@@ -86,7 +86,22 @@ class SentryService {
       dsn: import.meta.env.VITE_SENTRY_DSN,
       release: `soothsayer@${pkgJson.version}`,
       environment: app.isPackaged ? "production" : "development",
-      sendDefaultPii: false,
+      // Preserve the Sentry 7 collection policy; version 8 has broader defaults.
+      dataCollection: {
+        userInfo: false,
+        cookies: false,
+        httpHeaders: {
+          deny: ["forwarded", "-ip", "remote-", "via", "-user"],
+        },
+        httpBodies: [],
+        urlQueryParams: {
+          deny: ["forwarded", "-ip", "remote-", "via", "-user"],
+        },
+        genAI: { inputs: false, outputs: false },
+        databaseQueryData: false,
+        queues: false,
+        graphQL: { document: false, variables: false },
+      },
 
       beforeSend(event) {
         // Scrub exception messages and stack frame paths

@@ -110,7 +110,21 @@ describe("SentryService", () => {
           dsn: import.meta.env.VITE_SENTRY_DSN,
           release: RELEASE_PATTERN,
           environment: "development",
-          sendDefaultPii: false,
+          dataCollection: {
+            userInfo: false,
+            cookies: false,
+            httpHeaders: {
+              deny: ["forwarded", "-ip", "remote-", "via", "-user"],
+            },
+            httpBodies: [],
+            urlQueryParams: {
+              deny: ["forwarded", "-ip", "remote-", "via", "-user"],
+            },
+            genAI: { inputs: false, outputs: false },
+            databaseQueryData: false,
+            queues: false,
+            graphQL: { document: false, variables: false },
+          },
           beforeSend: expect.any(Function),
           beforeBreadcrumb: expect.any(Function),
         }),

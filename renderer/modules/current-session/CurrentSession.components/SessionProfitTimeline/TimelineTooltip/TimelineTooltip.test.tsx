@@ -317,7 +317,7 @@ describe("TooltipInlineCard", () => {
     // The inner scaling div
     const innerDiv = outerDiv.firstChild as HTMLElement;
     expect(innerDiv.style.transform).toBe("scale(0.625)");
-    expect(innerDiv.style.transformOrigin).toBe("top left");
+    expect(innerDiv).toHaveStyle("transform-origin: top left");
     expect(innerDiv.style.width).toBe("320px");
     expect(innerDiv.style.height).toBe("476px");
 

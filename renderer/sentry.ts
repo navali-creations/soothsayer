@@ -21,6 +21,23 @@ export function initSentry(enabled = true) {
   Sentry.init({
     dsn: import.meta.env.VITE_SENTRY_DSN,
 
+    // Apply the same Sentry 7 collection policy as the main process.
+    dataCollection: {
+      userInfo: false,
+      cookies: false,
+      httpHeaders: {
+        deny: ["forwarded", "-ip", "remote-", "via", "-user"],
+      },
+      httpBodies: [],
+      urlQueryParams: {
+        deny: ["forwarded", "-ip", "remote-", "via", "-user"],
+      },
+      genAI: { inputs: false, outputs: false },
+      databaseQueryData: false,
+      queues: false,
+      graphQL: { document: false, variables: false },
+    },
+
     // L7: Scrub GGG usernames from renderer console breadcrumbs
     beforeBreadcrumb(breadcrumb) {
       if (

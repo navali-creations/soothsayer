@@ -67,6 +67,9 @@ jobs:
           node node_modules/electron/install.js
           test -x node_modules/electron/dist/electron
 
+      - name: Verify security dependency compatibility
+        run: pnpm test:dependency-security
+
   lint:
     name: Lint
     needs: [install]

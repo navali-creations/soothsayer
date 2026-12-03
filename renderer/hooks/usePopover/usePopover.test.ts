@@ -586,7 +586,7 @@ describe("usePopover", () => {
         vi.advanceTimersByTime(0);
       });
 
-      expect(popover.style.transformOrigin).toBe("center left");
+      expect(popover).toHaveStyle("transform-origin: center left");
     });
 
     it('sets transformOrigin to "center right" for left placement', () => {
@@ -630,7 +630,7 @@ describe("usePopover", () => {
       });
 
       expect(popover.style.transform).toBe("scale(0.75)");
-      expect(popover.style.transformOrigin).toBe("center right");
+      expect(popover).toHaveStyle("transform-origin: center right");
     });
 
     it('sets transformOrigin to "bottom center" for top placement', () => {
@@ -673,7 +673,7 @@ describe("usePopover", () => {
         vi.advanceTimersByTime(0);
       });
 
-      expect(popover.style.transformOrigin).toBe("bottom center");
+      expect(popover).toHaveStyle("transform-origin: bottom center");
     });
 
     it('sets transformOrigin to "top center" for bottom placement', () => {
@@ -716,7 +716,7 @@ describe("usePopover", () => {
         vi.advanceTimersByTime(0);
       });
 
-      expect(popover.style.transformOrigin).toBe("top center");
+      expect(popover).toHaveStyle("transform-origin: top center");
     });
 
     it("does not set transform when scale is 1 (default)", () => {
