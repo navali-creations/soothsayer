@@ -98,7 +98,7 @@
     "cross-env": "^10.1.0",
     "daisyui": "^5.7.50",
     "dompurify": "^3.4.17",
-    "electron": "45.0.0",
+    "electron": "45.5.0",
     "electron-devtools-installer": "^4.0.0",
     "electron-squirrel-startup": "^1.0.1",
     "esbuild": "0.28.2",
