@@ -70,6 +70,9 @@ jobs:
       - name: Verify security dependency compatibility
         run: pnpm test:dependency-security
 
+      - name: Verify release announcements
+        run: node --test scripts/notify-discord-release.test.mjs
+
   lint:
     name: Lint
     needs: [install]
