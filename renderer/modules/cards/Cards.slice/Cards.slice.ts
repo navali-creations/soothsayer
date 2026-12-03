@@ -24,6 +24,8 @@ export interface CardsSlice {
       hidden: boolean,
     ) => Promise<void>;
     page: DivinationCardsPageDTO;
+    /** Query identity for the results currently displayed, including while loading. */
+    pageKey: string;
     isLoading: boolean;
     error: string | null;
     isTransferringConfig: boolean;
@@ -228,6 +230,7 @@ export const createCardsSlice: StateCreator<
         currentPage: 1,
         totalPages: 0,
       },
+      pageKey: "",
       isLoading: false,
       error: null,
       searchQuery: "",
@@ -259,6 +262,7 @@ export const createCardsSlice: StateCreator<
             if (version !== requestVersion || key !== request().key) return;
             set(({ cards }) => {
               cards.page = page;
+              cards.pageKey = key;
               cards.currentPage = page.currentPage;
               cards.isLoading = false;
             });

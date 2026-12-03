@@ -204,6 +204,38 @@ test.describe("Card Browsing Flow", () => {
       await expect(tooltip).not.toBeVisible();
     });
 
+    test("restarts the grid animation once filtered results are ready", async ({
+      page,
+    }) => {
+      const grid = page.getByRole("list", { name: "Divination cards" });
+      await grid.evaluate((element) => {
+        const observer = new MutationObserver((records) => {
+          for (const record of records) {
+            for (const node of record.addedNodes) {
+              if (
+                node instanceof HTMLElement &&
+                node.matches('ul[aria-label="Divination cards"]')
+              ) {
+                node.dataset.animationReady = String(
+                  node.getAttribute("aria-busy") === "false",
+                );
+                observer.disconnect();
+                return;
+              }
+            }
+          }
+        });
+        observer.observe(element.parentElement!, { childList: true });
+      });
+
+      await page
+        .getByRole("combobox", { name: "Card rarity" })
+        .selectOption("2");
+
+      await expect(grid).toHaveAttribute("data-animation-ready", "true");
+      await expect(grid).toHaveAttribute("aria-busy", "false");
+    });
+
     test("switches views, previews cards, and remembers table view after reloading", async ({
       page,
     }) => {

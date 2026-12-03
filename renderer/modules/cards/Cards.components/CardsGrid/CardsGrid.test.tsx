@@ -46,11 +46,13 @@ function setupStore(
     sortField?: string;
     sortDirection?: string;
     raritySource?: string;
+    pageKey?: string;
   } = {},
 ) {
   mockUseBoundStore.mockReturnValue({
     cards: {
       page: { cards: [] },
+      pageKey: overrides.pageKey ?? "initial-page",
       isLoading: false,
       error: null,
       loadCards: vi.fn(),
@@ -169,6 +171,81 @@ describe("CardsGrid", () => {
           to: "/cards/$cardSlug",
           params: expect.objectContaining({ cardSlug: expect.any(String) }),
         }),
+      );
+    });
+  });
+
+  describe("result animation sequence", () => {
+    it("keeps the previous grid while loading, then restarts every returned card", () => {
+      setupStore({ pageKey: "all-cards" });
+      const retained = makeDivinationCardRow({
+        id: "2",
+        name: "Retained Card",
+      });
+      const { rerender } = renderGrid([
+        makeDivinationCardRow({ id: "1", name: "Previous Card" }),
+        retained,
+      ]);
+      const previousGrid = screen.getByRole("list", {
+        name: "Divination cards",
+      });
+      const previousCard = screen.getByTestId("card-item-Retained Card");
+      const state = mockUseBoundStore() as any;
+
+      state.cards.rarityFilter = 2;
+      state.cards.isLoading = true;
+      rerender(<CardsGrid />);
+
+      expect(screen.getByRole("list", { name: "Divination cards" })).toBe(
+        previousGrid,
+      );
+      expect(screen.getByTestId("card-item-Retained Card")).toBe(previousCard);
+
+      state.cards.page.cards = [
+        retained,
+        makeDivinationCardRow({ id: "3", name: "New Card" }),
+      ];
+      state.cards.pageKey = "rare-cards";
+      state.cards.isLoading = false;
+      rerender(<CardsGrid />);
+
+      expect(screen.getByRole("list", { name: "Divination cards" })).not.toBe(
+        previousGrid,
+      );
+      expect(screen.getByTestId("card-item-Retained Card")).not.toBe(
+        previousCard,
+      );
+      expect(
+        screen.getAllByRole("listitem").map((item) => item.textContent),
+      ).toEqual(["Retained Card", "New Card"]);
+    });
+
+    it("preserves mounted cards when the same query is refreshed", () => {
+      setupStore({ pageKey: "same-query" });
+      const card = makeDivinationCardRow({ id: "1", name: "The Doctor" });
+      const { rerender } = renderGrid([card]);
+      const grid = screen.getByRole("list", { name: "Divination cards" });
+      const item = screen.getByTestId("card-item-The Doctor");
+      const state = mockUseBoundStore() as any;
+
+      state.cards.page.cards = [{ ...card, hideIndefinitely: true }];
+      rerender(<CardsGrid />);
+
+      expect(screen.getByRole("list", { name: "Divination cards" })).toBe(grid);
+      expect(screen.getByTestId("card-item-The Doctor")).toBe(item);
+    });
+
+    it("restarts the grid when a new metadata context returns the same card IDs", () => {
+      setupStore({ pageKey: "poe-ninja" });
+      const { rerender } = renderGrid([makeDivinationCardRow()]);
+      const grid = screen.getByRole("list", { name: "Divination cards" });
+      const state = mockUseBoundStore() as any;
+
+      state.cards.pageKey = "prohibited-library";
+      rerender(<CardsGrid />);
+
+      expect(screen.getByRole("list", { name: "Divination cards" })).not.toBe(
+        grid,
       );
     });
   });

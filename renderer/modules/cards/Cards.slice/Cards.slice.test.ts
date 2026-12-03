@@ -89,6 +89,24 @@ describe("Cards prepared-page state", () => {
     expect(store.getState().cards.page).toEqual(page());
     expect(store.getState().cards.isLoading).toBe(false);
   });
+  it("changes the displayed page key only when the matching results arrive", async () => {
+    expect(store.getState().cards.pageKey).toBe("");
+    await store.getState().cards.loadCards();
+    const previousKey = store.getState().cards.pageKey;
+    expect(previousKey).not.toBe("");
+    const next = Promise.withResolvers<DivinationCardsPageDTO>();
+    electron.divinationCards.getPage.mockReturnValueOnce(next.promise);
+
+    store.getState().cards.setRarityFilter(2);
+    const loading = store.getState().cards.loadCards();
+    expect(store.getState().cards.pageKey).toBe(previousKey);
+    expect(store.getState().cards.page).toEqual(page());
+
+    next.resolve(page({ filteredCount: 5 }));
+    await loading;
+    expect(store.getState().cards.pageKey).not.toBe(previousKey);
+    expect(store.getState().cards.page.filteredCount).toBe(5);
+  });
   it("coalesces duplicate in-flight requests and refreshes on a later visit", async () => {
     let finish!: (value: DivinationCardsPageDTO) => void;
     electron.divinationCards.getPage.mockReturnValueOnce(
@@ -119,11 +137,13 @@ describe("Cards prepared-page state", () => {
   });
   it("handles an IPC failure without corrupting the last prepared page", async () => {
     await store.getState().cards.loadCards();
+    const previousKey = store.getState().cards.pageKey;
     electron.divinationCards.getPage.mockRejectedValue(
       new Error("private database details"),
     );
     await store.getState().cards.loadCards();
     expect(store.getState().cards.page).toEqual(page());
+    expect(store.getState().cards.pageKey).toBe(previousKey);
     expect(store.getState().cards.error).toBe(
       "Unable to load cards. Please try again.",
     );
@@ -148,10 +168,12 @@ describe("Cards prepared-page state", () => {
         page({ totalCards: 2 }),
       );
       await store.getState().cards.loadCards();
+      const latestKey = store.getState().cards.pageKey;
       if (rejectOld) fail(new Error("old error"));
       else finish(page({ totalCards: 99 }));
       await old;
       expect(store.getState().cards.page.totalCards).toBe(2);
+      expect(store.getState().cards.pageKey).toBe(latestKey);
       expect(store.getState().cards.error).toBeNull();
     },
   );

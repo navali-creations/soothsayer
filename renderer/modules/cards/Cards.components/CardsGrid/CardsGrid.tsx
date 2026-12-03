@@ -11,10 +11,7 @@ export const CardsGrid = () => {
   const cards = useCardsSelector((state) => state.page.cards);
   const isLoading = useCardsSelector((state) => state.isLoading);
   const raritySource = useSettingsSelector((settings) => settings.raritySource);
-  const gridKey = useCardsSelector(
-    (state) =>
-      `${state.currentPage}-${state.searchQuery}-${state.rarityFilter}-${state.bossOnly}-${state.disabledOnly}-${state.hiddenOnly}-${state.sortField}-${state.sortDirection}`,
-  );
+  const gridKey = useCardsSelector((state) => state.pageKey);
 
   const handleNavigate = useCallback(
     (cardName: string) => {

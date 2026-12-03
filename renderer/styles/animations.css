@@ -109,14 +109,18 @@
   }
 
   .animation-stagger {
-    transition: all 0.3s ease-out;
-    transition-delay: calc(200ms + (sibling-index() - 1) * 100ms);
-    top: 0;
     position: relative;
 
-    @starting-style {
-      opacity: 0;
-      top: 20px;
+    @media (prefers-reduced-motion: no-preference) {
+      transition:
+        opacity 0.3s ease-out,
+        translate 0.3s ease-out;
+      transition-delay: calc(200ms + (sibling-index() - 1) * 100ms);
+
+      @starting-style {
+        opacity: 0;
+        translate: 0 20px;
+      }
     }
   }
 
