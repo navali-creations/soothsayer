@@ -588,20 +588,36 @@ export class CurrentSessionRepository {
     return new Set(rows.map((row) => row.card_name));
   }
 
-  async setCardHiddenIndefinitely(
+  cardExists(
+    db: BetterSqlite3.Database,
     game: GameType,
     cardName: string,
+  ): boolean {
+    return (
+      db
+        .prepare(
+          "SELECT 1 FROM divination_cards WHERE game = ? AND name = ? LIMIT 1",
+        )
+        .get(game, cardName) !== undefined
+    );
+  }
+
+  setCardsHiddenIndefinitely(
+    db: BetterSqlite3.Database,
+    game: GameType,
+    cardNames: string[],
     hidden: boolean,
-  ): Promise<void> {
-    await this.kysely
-      .insertInto("card_price_preferences")
-      .values({ game, card_name: cardName, hide_indefinitely: hidden ? 1 : 0 })
-      .onConflict((oc) =>
-        oc.columns(["game", "card_name"]).doUpdateSet({
-          hide_indefinitely: hidden ? 1 : 0,
-        }),
-      )
-      .execute();
+  ): number {
+    const upsert =
+      db.prepare(`INSERT INTO card_price_preferences (game, card_name, hide_indefinitely) VALUES (?, ?, ?)
+      ON CONFLICT (game, card_name) DO UPDATE SET hide_indefinitely = excluded.hide_indefinitely
+      WHERE hide_indefinitely != excluded.hide_indefinitely`);
+    return db.transaction(() => {
+      let count = 0;
+      for (const cardName of cardNames)
+        count += upsert.run(game, cardName, hidden ? 1 : 0).changes;
+      return count;
+    })();
   }
 
   importIndefinitelyHiddenCards(
@@ -616,25 +632,12 @@ export class CurrentSessionRepository {
           .all(game) as Array<{ name: string }>
       ).map((row) => row.name),
     );
-    const upsert = db.prepare(`
-      INSERT INTO card_price_preferences (game, card_name, hide_indefinitely)
-      VALUES (?, ?, 1)
-      ON CONFLICT (game, card_name) DO UPDATE SET hide_indefinitely = 1
-      WHERE hide_indefinitely != 1
-    `);
-    // Synchronous transaction keeps other session writes out of this batch.
-    return db.transaction(() => {
-      let count = 0;
-      let skipped = 0;
-      for (const cardName of new Set(cardNames)) {
-        if (!knownCards.has(cardName)) {
-          skipped++;
-          continue;
-        }
-        count += upsert.run(game, cardName).changes;
-      }
-      return { count, skipped };
-    })();
+    const names = [...new Set(cardNames)];
+    const knownNames = names.filter((name) => knownCards.has(name));
+    return {
+      count: this.setCardsHiddenIndefinitely(db, game, knownNames, true),
+      skipped: names.length - knownNames.length,
+    };
   }
 
   getStackedDeckPriceOverride(

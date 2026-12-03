@@ -35,13 +35,6 @@ vi.mock("../CardGridItem/CardGridItem", () => ({
   ),
 }));
 
-vi.mock("motion/react", async () => {
-  const { createMotionMock } = await import(
-    "~/renderer/__test-setup__/motion-mock"
-  );
-  return createMotionMock();
-});
-
 // ─── Helpers ───────────────────────────────────────────────────────────────
 
 function setupStore(
@@ -86,31 +79,6 @@ describe("CardsGrid", () => {
   afterEach(() => {
     vi.restoreAllMocks();
     mockNavigate.mockClear();
-  });
-
-  describe("empty state", () => {
-    it('shows "No Cards Found" when cards array is empty', () => {
-      setupStore();
-      renderGrid([]);
-
-      expect(screen.getByText("No Cards Found")).toBeInTheDocument();
-    });
-
-    it('shows "Try adjusting your filters" hint when cards array is empty', () => {
-      setupStore();
-      renderGrid([]);
-
-      expect(
-        screen.getByText("Try adjusting your filters"),
-      ).toBeInTheDocument();
-    });
-
-    it("does not render any card components when empty", () => {
-      setupStore();
-      renderGrid([]);
-
-      expect(screen.queryByTestId(/^card-item-/)).not.toBeInTheDocument();
-    });
   });
 
   describe("rendering cards", () => {

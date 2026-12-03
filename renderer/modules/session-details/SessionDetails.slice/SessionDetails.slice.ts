@@ -144,6 +144,7 @@ export const createSessionDetailsSlice: StateCreator<
         if (!card) return;
 
         const currentHidePrice = card.price?.hidePrice || false;
+        let hiddenIndefinitely = card.hideIndefinitely;
 
         const sessionId = session.id;
         await saveCardVisibility(
@@ -156,12 +157,18 @@ export const createSessionDetailsSlice: StateCreator<
               );
               if (card?.price) card.price.hidePrice = !currentHidePrice;
             });
-            return window.electron.session.updateCardPriceVisibility(
-              session.game,
-              sessionId,
-              cardName,
-              !currentHidePrice,
-            );
+            return window.electron.session
+              .updateCardPriceVisibility(
+                session.game,
+                sessionId,
+                cardName,
+                !currentHidePrice,
+              )
+              .then((result) => {
+                hiddenIndefinitely =
+                  result.hideIndefinitely ?? hiddenIndefinitely;
+                return result;
+              });
           },
           (saved) =>
             set(({ sessionDetails }) => {
@@ -169,13 +176,20 @@ export const createSessionDetailsSlice: StateCreator<
                 (entry) => entry.name === cardName,
               );
               if (!card) return;
-              if (saved && currentHidePrice) card.hideIndefinitely = false;
+              if (saved) card.hideIndefinitely = hiddenIndefinitely;
               if (!saved && card.price) card.price.hidePrice = currentHidePrice;
             }),
         );
       },
 
       toggleCardHiddenIndefinitely: async (cardName) => {
+        const blocked = get().currentSession.getHiddenCardEditBlockedReason();
+        if (blocked) {
+          set(({ sessionDetails }) => {
+            sessionDetails.cardVisibilityError = blocked;
+          });
+          return;
+        }
         const { sessionDetails } = get();
         const session = sessionDetails.session;
         if (!session?.id) return;

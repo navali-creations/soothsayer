@@ -38,7 +38,7 @@ const HeaderSubtitle = ({
       </span>
       {fromBoss && (
         <span className="badge badge-sm badge-warning whitespace-nowrap">
-          Boss-exclusive
+          Content-specific
         </span>
       )}
       {isDisabled && (

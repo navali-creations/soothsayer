@@ -15,7 +15,6 @@ vi.mock("../Cards.components", () => ({
       Filters
     </button>
   ),
-  CardsGrid: () => <div data-testid="cards-grid" />,
   CardsPagination: ({ onPageChange }: any) => (
     <button type="button" onClick={onPageChange}>
       Pagination
@@ -34,11 +33,19 @@ vi.mock("~/renderer/components", () => ({
     Content: ({ children }: any) => <main>{children}</main>,
   }),
 }));
+vi.mock("../Cards.components/CardsResults/CardsResults", () => ({
+  CardsResults: () => <div data-testid="cards-grid" />,
+}));
+const loadViewMode = vi.fn();
 const loadCards = vi.fn();
 beforeEach(() => {
   loadCards.mockClear();
   vi.mocked(useBoundStore).mockReturnValue({
-    cards: { loadCards, page: { filteredCount: 3, totalCards: 50 } },
+    cards: {
+      loadCards,
+      loadViewMode,
+      page: { filteredCount: 3, totalCards: 50 },
+    },
     settings: {
       getSelectedGame: () => "poe1",
       getActiveGameViewSelectedLeague: () => "Standard",

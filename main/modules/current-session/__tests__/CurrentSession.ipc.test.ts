@@ -481,15 +481,22 @@ describe("CurrentSessionService — IPC handlers", () => {
         .mockResolvedValue();
       const handler = getIpcHandler(mockIpcHandle, channel);
       const event = { sender: "trusted" };
-      expect(await handler(event, "poe1", "The Doctor", true)).toEqual({
+      expect(
+        await handler(event, "poe1", "The Doctor", true, "past-session"),
+      ).toEqual({
         success: true,
       });
       expect(mockAssertTrustedSender).toHaveBeenCalledWith(event, channel);
       expect(mockAssertGameType).toHaveBeenCalledWith("poe1", channel);
       expect(mockAssertCardName).toHaveBeenCalledWith("The Doctor", channel);
       expect(mockAssertBoolean).toHaveBeenCalledWith(true, "hidden", channel);
-      expect(mockAssertSessionId).toHaveBeenCalledWith("current", channel);
-      expect(save).toHaveBeenCalledWith("poe1", "The Doctor", true, "current");
+      expect(mockAssertSessionId).toHaveBeenCalledWith("past-session", channel);
+      expect(save).toHaveBeenCalledWith(
+        "poe1",
+        "The Doctor",
+        true,
+        "past-session",
+      );
     });
 
     it("forwards a historical session ID after validating it", async () => {
@@ -1060,7 +1067,7 @@ describe("CurrentSessionService — IPC handlers", () => {
         "hidePrice",
         CurrentSessionChannel.UpdateCardPriceVisibility,
       );
-      expect(result).toEqual({ success: true });
+      expect(result).toEqual({ success: true, hideIndefinitely: false });
     });
 
     it("should call updateCardPriceVisibility on the repository", async () => {

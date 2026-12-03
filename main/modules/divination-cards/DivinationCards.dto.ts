@@ -1,4 +1,4 @@
-import type { KnownRarity, Rarity } from "~/types/data-stores";
+import type { KnownRarity, Rarity, RaritySource } from "~/types/data-stores";
 
 /**
  * Data Transfer Objects for Divination Cards module
@@ -29,6 +29,10 @@ export interface DivinationCardSearchDTO {
 }
 
 export type DivinationCardsSortField = "name" | "rarity" | "stackSize";
+export type CardsViewMode = "grid" | "table";
+export type CardsViewModeResultDTO =
+  | { success: true; viewMode: CardsViewMode }
+  | { success: false; error: string };
 export type DivinationCardsSortDirection = "asc" | "desc";
 
 export interface DivinationCardsPageOptionsDTO {
@@ -47,10 +51,23 @@ export interface DivinationCardPageRowDTO extends DivinationCardDTO {
   hideIndefinitely: boolean;
 }
 
+export interface DivinationCardsQueryContextDTO {
+  league: string | null;
+  raritySource: RaritySource;
+  filterId: string | null;
+}
+
+export interface DivinationCardsBulkOptionsDTO
+  extends DivinationCardsPageOptionsDTO {
+  context: DivinationCardsQueryContextDTO;
+}
+
 export interface DivinationCardsPageDTO {
+  context: DivinationCardsQueryContextDTO;
   cards: DivinationCardPageRowDTO[];
   totalCards: number;
   filteredCount: number;
+  hiddenCount: number;
   currentPage: number;
   totalPages: number;
 }

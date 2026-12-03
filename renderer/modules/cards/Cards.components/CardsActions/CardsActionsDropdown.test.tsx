@@ -94,6 +94,10 @@ function setupStore(
   } = {},
 ) {
   mockUseBoundStore.mockReturnValue({
+    currentSession: {
+      getHiddenCardEditBlockedReason: () => null,
+      isTransferringCardConfig: false,
+    },
     cards: {
       getCanImportConfig: () => true,
       searchQuery: overrides.searchQuery ?? "",

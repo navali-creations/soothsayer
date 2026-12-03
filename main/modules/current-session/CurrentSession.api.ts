@@ -7,9 +7,13 @@ import type {
   SessionPricingUpdate,
   TimelineDelta,
 } from "../../../types/data-stores";
+import type { DivinationCardsBulkOptionsDTO } from "../divination-cards/DivinationCards.dto";
 import { CurrentSessionChannel } from "./CurrentSession.channels";
 import type {
   CardFilterTransferResultDTO,
+  CardHiddenBulkUpdateResultDTO,
+  CardHiddenUpdateResultDTO,
+  CardRuleEditStateDTO,
   SessionDTO,
 } from "./CurrentSession.dto";
 
@@ -19,6 +23,60 @@ type SessionWithMetadata = SessionDTO & {
 };
 
 export const CurrentSessionAPI = {
+  getCardRuleEditState: async (): Promise<CardRuleEditStateDTO> => {
+    const result: unknown = await ipcRenderer.invoke(
+      CurrentSessionChannel.GetCardRuleEditState,
+    );
+    if (
+      !result ||
+      typeof result !== "object" ||
+      !("isTransferring" in result) ||
+      typeof result.isTransferring !== "boolean" ||
+      !("isStopping" in result) ||
+      typeof result.isStopping !== "boolean"
+    )
+      throw new Error("Unable to load hidden-card edit state");
+    return {
+      isTransferring: result.isTransferring,
+      isStopping: result.isStopping,
+    };
+  },
+  onCardRuleEditStateChanged: (
+    callback: (state: CardRuleEditStateDTO) => void,
+  ) => {
+    const listener = (
+      _event: Electron.IpcRendererEvent,
+      state: CardRuleEditStateDTO,
+    ) => callback(state);
+    ipcRenderer.on(CurrentSessionChannel.CardRuleEditStateChanged, listener);
+    return () =>
+      ipcRenderer.removeListener(
+        CurrentSessionChannel.CardRuleEditStateChanged,
+        listener,
+      );
+  },
+  setFilteredCardsHidden: (
+    game: "poe1" | "poe2",
+    options: DivinationCardsBulkOptionsDTO,
+    hidden: boolean,
+  ): Promise<CardHiddenBulkUpdateResultDTO> =>
+    ipcRenderer.invoke(
+      CurrentSessionChannel.SetFilteredCardsHidden,
+      game,
+      options,
+      hidden,
+    ),
+  setCatalogueCardHidden: (
+    game: "poe1" | "poe2",
+    cardName: string,
+    hidden: boolean,
+  ): Promise<CardHiddenUpdateResultDTO> =>
+    ipcRenderer.invoke(
+      CurrentSessionChannel.SetCatalogueCardHidden,
+      game,
+      cardName,
+      hidden,
+    ),
   exportCardFilterConfig: (
     game: "poe1" | "poe2",
   ): Promise<CardFilterTransferResultDTO> =>
@@ -201,7 +259,7 @@ export const CurrentSessionAPI = {
     game: "poe1" | "poe2",
     cardName: string,
     hidden: boolean,
-    sessionId: string = "current",
+    sessionId: string,
   ): Promise<{ success: boolean; error?: string }> =>
     ipcRenderer.invoke(
       CurrentSessionChannel.SetCardHiddenIndefinitely,
@@ -216,7 +274,11 @@ export const CurrentSessionAPI = {
     sessionId: string,
     cardName: string,
     hidePrice: boolean,
-  ): Promise<{ success: boolean; error?: string }> =>
+  ): Promise<{
+    success: boolean;
+    error?: string;
+    hideIndefinitely?: boolean;
+  }> =>
     ipcRenderer.invoke(
       CurrentSessionChannel.UpdateCardPriceVisibility,
       game,

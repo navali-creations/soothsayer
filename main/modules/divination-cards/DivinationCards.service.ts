@@ -15,6 +15,7 @@ import { cleanWikiMarkup } from "~/main/utils/cleanWikiMarkup";
 import {
   assertBoundedString,
   assertCardName,
+  assertEnum,
   assertGameType,
   assertInteger,
   assertTrustedSender,
@@ -27,14 +28,18 @@ import type { Confidence, Rarity } from "~/types/data-stores";
 
 import { DivinationCardsChannel } from "./DivinationCards.channels";
 import {
+  filterCardsForPage,
   parseCardsPageOptions,
   prepareCardsPage,
 } from "./DivinationCards.compute";
 import type {
+  CardsViewModeResultDTO,
   DivinationCardDTO,
   DivinationCardSearchDTO,
   DivinationCardStatsDTO,
+  DivinationCardsBulkOptionsDTO,
   DivinationCardsPageResultDTO,
+  DivinationCardsQueryContextDTO,
   DivinationCardsResultDTO,
 } from "./DivinationCards.dto";
 import { DivinationCardsRepository } from "./DivinationCards.repository";
@@ -379,7 +384,74 @@ class DivinationCardsService {
   /**
    * Setup IPC handlers
    */
+  private async getCardsPageData(
+    game: "poe1" | "poe2",
+    context?: DivinationCardsQueryContextDTO,
+  ) {
+    const leagueKey =
+      game === "poe1"
+        ? SettingsKey.SelectedPoe1League
+        : SettingsKey.SelectedPoe2League;
+    const queryContext = context ?? {
+      league: (await this.settingsStore.get(leagueKey)) || null,
+      filterId: await this.getSelectedFilterId(),
+      raritySource: await this.settingsStore.get(SettingsKey.RaritySource),
+    };
+    const { league, filterId, raritySource } = queryContext;
+    const [cards, hiddenNames] = await Promise.all([
+      this.repository.getAllByGame(game, league || undefined, filterId, false),
+      this.repository.getHiddenCardNames(game),
+    ]);
+    return { cards, hiddenNames, raritySource, context: queryContext };
+  }
+
+  public async getFilteredCardNames(
+    game: "poe1" | "poe2",
+    options: DivinationCardsBulkOptionsDTO,
+  ): Promise<string[]> {
+    const { cards, hiddenNames, raritySource } = await this.getCardsPageData(
+      game,
+      options.context,
+    );
+    return filterCardsForPage(cards, hiddenNames, raritySource, options).map(
+      (card) => card.name,
+    );
+  }
+
   private setupIpcHandlers(): void {
+    for (const action of ["get", "set"] as const) {
+      const channel =
+        action === "get"
+          ? DivinationCardsChannel.GetViewMode
+          : DivinationCardsChannel.SetViewMode;
+      ipcMain.handle(
+        channel,
+        async (event, input: unknown): Promise<CardsViewModeResultDTO> => {
+          try {
+            assertTrustedSender(event, channel);
+            if (action === "set") {
+              assertEnum(input, "viewMode", channel, [
+                "grid",
+                "table",
+              ] as const);
+              await this.repository.setViewMode(input);
+              return { success: true, viewMode: input };
+            }
+            return {
+              success: true,
+              viewMode: await this.repository.getViewMode(),
+            };
+          } catch (error) {
+            if (error instanceof IpcValidationError)
+              return handleValidationError(error, channel);
+            return {
+              success: false,
+              error: "Unable to save or load the Cards view preference",
+            };
+          }
+        },
+      );
+    }
     ipcMain.handle(
       DivinationCardsChannel.GetPage,
       async (
@@ -392,27 +464,17 @@ class DivinationCardsService {
           assertTrustedSender(event, channel);
           assertGameType(game, channel);
           const options = parseCardsPageOptions(input, channel);
-          const leagueKey =
-            game === "poe1"
-              ? SettingsKey.SelectedPoe1League
-              : SettingsKey.SelectedPoe2League;
-          const league = await this.settingsStore.get(leagueKey);
-          const filterId = await this.getSelectedFilterId();
-          const raritySource = await this.settingsStore.get(
-            SettingsKey.RaritySource,
-          );
-          const [cards, hiddenNames] = await Promise.all([
-            this.repository.getAllByGame(
-              game,
-              league || undefined,
-              filterId,
-              false,
-            ),
-            this.repository.getHiddenCardNames(game),
-          ]);
+          const { cards, hiddenNames, raritySource, context } =
+            await this.getCardsPageData(game);
           return {
             success: true,
-            ...prepareCardsPage(cards, hiddenNames, raritySource, options),
+            ...prepareCardsPage(
+              cards,
+              hiddenNames,
+              raritySource,
+              options,
+              context,
+            ),
           };
         } catch (error) {
           if (error instanceof IpcValidationError)

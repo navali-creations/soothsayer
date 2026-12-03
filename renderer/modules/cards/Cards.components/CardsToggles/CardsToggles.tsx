@@ -10,7 +10,7 @@ interface CardsTogglesProps {
 }
 
 const BOSS_CARDS_DESCRIPTION =
-  "Show boss-exclusive cards, which do not drop from Stacked Decks.";
+  "Show cards whose drops may be restricted to specific content or encounters. These do not drop from Stacked Decks.";
 const DISABLED_CARDS_DESCRIPTION =
   "Show cards that are currently drop-disabled and unavailable in the game.";
 

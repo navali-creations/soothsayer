@@ -86,6 +86,10 @@ function setupStore(
   } = {},
 ) {
   mockUseBoundStore.mockReturnValue({
+    currentSession: {
+      getHiddenCardEditBlockedReason: () => null,
+      isTransferringCardConfig: false,
+    },
     cards: {
       getCanImportConfig: () => true,
       searchQuery: overrides.searchQuery ?? "",
@@ -192,7 +196,7 @@ describe("CardsActions", () => {
       setupStore();
       renderWithProviders(<CardsActions />);
       const bossDescription =
-        "Show boss-exclusive cards, which do not drop from Stacked Decks.";
+        "Show cards whose drops may be restricted to specific content or encounters. These do not drop from Stacked Decks.";
       const disabledDescription =
         "Show cards that are currently drop-disabled and unavailable in the game.";
       expect(

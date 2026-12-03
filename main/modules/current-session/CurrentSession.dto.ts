@@ -1,7 +1,21 @@
 import type { GameType, KnownRarity, Rarity } from "../../../types/data-stores";
 
 export const HIDDEN_CARD_IMPORT_BLOCKED =
-  "Finish the current session before importing hidden cards.";
+  "Finish all active sessions before importing hidden cards.";
+export const HIDDEN_CARD_EDIT_BLOCKED =
+  "Finish all active sessions before changing hidden cards.";
+export const HIDDEN_CARD_TRANSFER_BLOCKED =
+  "Wait for the config transfer to finish before changing hidden cards.";
+export interface CardRuleEditStateDTO {
+  isTransferring: boolean;
+  isStopping: boolean;
+}
+export type CardHiddenUpdateResultDTO =
+  | { success: true }
+  | { success: false; error: string };
+export type CardHiddenBulkUpdateResultDTO =
+  | { success: true; count: number }
+  | { success: false; error: string };
 
 export interface CardFilterImportSummaryDTO {
   count: number;

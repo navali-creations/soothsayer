@@ -1,7 +1,7 @@
 import { memo } from "react";
 
+import RarityBadge from "~/renderer/components/RarityBadge/RarityBadge";
 import Tooltip from "~/renderer/components/Tooltip/Tooltip";
-import { getRarityStyles, RARITY_LABELS } from "~/renderer/utils";
 import type { Rarity } from "~/types/data-stores";
 
 interface ProhibitedLibraryRarityCellProps {
@@ -33,23 +33,7 @@ const ProhibitedLibraryRarityCell = memo(
       );
     }
 
-    const styles = getRarityStyles(rarity);
-    const label = RARITY_LABELS[rarity] ?? `R${rarity}`;
-
-    return (
-      <span
-        className="badge badge-sm whitespace-nowrap"
-        style={{
-          backgroundColor: styles.badgeBg,
-          color: styles.badgeText,
-          borderColor: styles.badgeBorder,
-          borderWidth: "1px",
-          borderStyle: "solid",
-        }}
-      >
-        {label}
-      </span>
-    );
+    return <RarityBadge rarity={rarity} />;
   },
   (prev, next) => prev.rarity === next.rarity,
 );

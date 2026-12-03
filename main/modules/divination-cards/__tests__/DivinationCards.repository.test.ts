@@ -26,6 +26,21 @@ describe("DivinationCardsRepository", () => {
   });
 
   describe("getAllCardHashes", () => {
+    it("remembers the Cards view across repository instances and defaults to grid", async () => {
+      expect(await repository.getViewMode()).toBe("grid");
+      await repository.setViewMode("table");
+      expect(
+        await new DivinationCardsRepository(testDb.kysely).getViewMode(),
+      ).toBe("table");
+      await repository.setViewMode("grid");
+      expect(await repository.getViewMode()).toBe("grid");
+      await testDb.kysely
+        .updateTable("app_metadata")
+        .set({ value: "invalid" })
+        .where("key", "=", "cards_view_mode")
+        .execute();
+      expect(await repository.getViewMode()).toBe("grid");
+    });
     it("reads only indefinitely hidden names for the requested game", async () => {
       await testDb.kysely
         .insertInto("card_price_preferences")

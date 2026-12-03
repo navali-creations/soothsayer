@@ -15,7 +15,7 @@ export const BossIndicator = ({ fromBoss }: BossIndicatorProps) => {
     <Tooltip
       as="div"
       className="bg-base-300 rounded-full p-3"
-      content="Boss-exclusive card"
+      content="Content-specific card"
     >
       <GiCrownedSkull className="w-8 h-8 text-teal-400" />
     </Tooltip>

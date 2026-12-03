@@ -161,8 +161,14 @@ function setupStore(overrides: any = {}) {
   const store = createMockSessionDetails(overrides);
   mockUseBoundStore.mockImplementation((selector) =>
     selector
-      ? selector({ sessionDetails: store } as any)
-      : ({ sessionDetails: store } as any),
+      ? selector({
+          sessionDetails: store,
+          currentSession: { getHiddenCardEditBlockedReason: () => null },
+        } as any)
+      : ({
+          sessionDetails: store,
+          currentSession: { getHiddenCardEditBlockedReason: () => null },
+        } as any),
   );
   return store;
 }

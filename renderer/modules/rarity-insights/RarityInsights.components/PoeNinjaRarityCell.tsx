@@ -1,8 +1,8 @@
 import { memo } from "react";
 import { FiAlertTriangle } from "react-icons/fi";
 
+import RarityBadge from "~/renderer/components/RarityBadge/RarityBadge";
 import Tooltip from "~/renderer/components/Tooltip/Tooltip";
-import { getRarityStyles, RARITY_LABELS } from "~/renderer/utils";
 import type { Rarity } from "~/types/data-stores";
 
 interface PoeNinjaRarityCellProps {
@@ -21,9 +21,6 @@ interface PoeNinjaRarityCellProps {
  */
 const PoeNinjaRarityCell = memo(
   ({ rarity }: PoeNinjaRarityCellProps) => {
-    const styles = getRarityStyles(rarity);
-    const label = RARITY_LABELS[rarity] ?? `R${rarity}`;
-
     return (
       <span className="inline-flex items-center gap-1">
         {rarity === 0 && (
@@ -34,18 +31,7 @@ const PoeNinjaRarityCell = memo(
             <FiAlertTriangle className="w-3.5 h-3.5 text-warning" />
           </Tooltip>
         )}
-        <span
-          className="badge badge-sm whitespace-nowrap"
-          style={{
-            backgroundColor: styles.badgeBg,
-            color: styles.badgeText,
-            borderColor: styles.badgeBorder,
-            borderWidth: "1px",
-            borderStyle: "solid",
-          }}
-        >
-          {label}
-        </span>
+        <RarityBadge rarity={rarity} />
       </span>
     );
   },

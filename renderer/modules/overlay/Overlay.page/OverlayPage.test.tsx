@@ -71,7 +71,6 @@ vi.mock("~/renderer/store", () => {
     useSetup: () => useBoundStore().setup,
     useStorage: () => useBoundStore().storage,
     useGameInfo: () => useBoundStore().gameInfo,
-    useCards: () => useBoundStore().cards,
     useSessions: () => useBoundStore().sessions,
     useChangelog: () => useBoundStore().changelog,
     useStatistics: () => useBoundStore().statistics,

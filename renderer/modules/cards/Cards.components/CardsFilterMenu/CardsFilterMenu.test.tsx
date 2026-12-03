@@ -17,6 +17,10 @@ const transferFilterConfig = vi.fn();
 beforeEach(() => {
   transferFilterConfig.mockReset();
   vi.mocked(useBoundStore).mockReturnValue({
+    currentSession: {
+      getHiddenCardEditBlockedReason: () => null,
+      isTransferringCardConfig: false,
+    },
     cards: {
       getCanImportConfig: () => true,
       transferFilterConfig,
@@ -52,6 +56,10 @@ describe("CardsFilterMenu", () => {
 
   it("disables both config actions while a transfer is in progress", () => {
     vi.mocked(useBoundStore).mockReturnValue({
+      currentSession: {
+        getHiddenCardEditBlockedReason: () => null,
+        isTransferringCardConfig: false,
+      },
       cards: {
         getCanImportConfig: () => true,
         transferFilterConfig,
@@ -65,6 +73,10 @@ describe("CardsFilterMenu", () => {
 
   it("disables imports during a session and explains how to enable them", () => {
     vi.mocked(useBoundStore).mockReturnValue({
+      currentSession: {
+        getHiddenCardEditBlockedReason: () => null,
+        isTransferringCardConfig: false,
+      },
       cards: {
         getCanImportConfig: () => false,
         transferFilterConfig,
@@ -76,7 +88,7 @@ describe("CardsFilterMenu", () => {
     expect(importButton).toBeDisabled();
     expect(importButton).toHaveAttribute(
       "aria-description",
-      "Finish the current session before importing hidden cards.",
+      "Finish all active sessions before importing hidden cards.",
     );
     expect(screen.getByText("Export config").closest("button")).toBeEnabled();
     fireEvent.click(importButton);

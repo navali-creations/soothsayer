@@ -20,6 +20,7 @@ import type { Rarity } from "~/types/data-stores";
 import { CardsFilterMenu } from "../CardsFilterMenu/CardsFilterMenu";
 import { CardsFilterStatus } from "../CardsFilterStatus/CardsFilterStatus";
 import { CardsToggles } from "../CardsToggles/CardsToggles";
+import { CardsViewSwitch } from "../CardsViewSwitch/CardsViewSwitch";
 
 interface CardsActionsProps {
   onFilterChange?: () => void;
@@ -177,6 +178,7 @@ export const CardsActions = ({ onFilterChange }: CardsActionsProps) => {
           <option value="3">Less Common</option>
           <option value="4">Common</option>
         </select>
+        <CardsViewSwitch />
         <CardsFilterMenu />
       </div>
 

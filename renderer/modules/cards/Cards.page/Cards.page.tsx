@@ -3,11 +3,16 @@ import { useCallback, useEffect, useRef } from "react";
 import { PageContainer } from "~/renderer/components";
 import { useCardsSelector, useSettingsSelector } from "~/renderer/store";
 
-import { CardsActions, CardsGrid, CardsPagination } from "../Cards.components";
+import { CardsActions, CardsPagination } from "../Cards.components";
+import { CardsResults } from "../Cards.components/CardsResults/CardsResults";
 
 const CardsPage = () => {
   const scrollContainerRef = useRef<HTMLDivElement>(null);
   const loadCards = useCardsSelector((cards) => cards.loadCards);
+  const loadViewMode = useCardsSelector((cards) => cards.loadViewMode);
+  useEffect(() => {
+    void loadViewMode();
+  }, [loadViewMode]);
   const totalCards = useCardsSelector((cards) => cards.page.totalCards);
   const filteredCount = useCardsSelector((cards) => cards.page.filteredCount);
   const context = useSettingsSelector(
@@ -33,8 +38,8 @@ const CardsPage = () => {
         actions={<CardsActions onFilterChange={scrollToTop} />}
       />
       <PageContainer.Content className="!overflow-y-hidden flex flex-col">
-        <div ref={scrollContainerRef} className="flex-1 overflow-y-auto">
-          <CardsGrid />
+        <div ref={scrollContainerRef} className="min-h-0 flex-1 overflow-auto">
+          <CardsResults />
         </div>
         <CardsPagination onPageChange={scrollToTop} />
       </PageContainer.Content>

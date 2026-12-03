@@ -24,9 +24,9 @@ describe("CurrentSessionRepository", () => {
       const { db, kysely } = getTestDb();
       await seedDivinationCard(kysely, { name: "The Doctor" });
       await seedDivinationCard(kysely, { name: "The Nurse" });
-      await repository.setCardHiddenIndefinitely("poe1", "The Doctor", true);
-      await repository.setCardHiddenIndefinitely("poe1", "The Nurse", false);
-      await repository.setCardHiddenIndefinitely("poe2", "The Nurse", true);
+      repository.setCardsHiddenIndefinitely(db, "poe1", ["The Doctor"], true);
+      repository.setCardsHiddenIndefinitely(db, "poe1", ["The Nurse"], false);
+      repository.setCardsHiddenIndefinitely(db, "poe2", ["The Nurse"], true);
 
       expect(
         repository.importIndefinitelyHiddenCards(db, "poe1", [
@@ -75,7 +75,7 @@ describe("CurrentSessionRepository", () => {
       const { db, kysely } = getTestDb();
       const leagueId = await seedLeague(kysely);
       await seedSession(kysely, { id: "empty-session", leagueId });
-      await repository.setCardHiddenIndefinitely("poe1", "The Doctor", true);
+      repository.setCardsHiddenIndefinitely(db, "poe1", ["The Doctor"], true);
       expect(() =>
         repository.updateCardPriceVisibility(
           db,
@@ -94,8 +94,8 @@ describe("CurrentSessionRepository", () => {
       const repository = getRepository();
       const { db, kysely } = getTestDb();
       expect(repository.getIndefinitelyHiddenCards(db, "poe1").size).toBe(0);
-      await repository.setCardHiddenIndefinitely("poe1", "The Doctor", true);
-      await repository.setCardHiddenIndefinitely("poe2", "The Nurse", true);
+      repository.setCardsHiddenIndefinitely(db, "poe1", ["The Doctor"], true);
+      repository.setCardsHiddenIndefinitely(db, "poe2", ["The Nurse"], true);
       expect(
         new CurrentSessionRepository(kysely).getIndefinitelyHiddenCards(
           db,
@@ -105,7 +105,7 @@ describe("CurrentSessionRepository", () => {
       expect(repository.getIndefinitelyHiddenCards(db, "poe2")).toEqual(
         new Set(["The Nurse"]),
       );
-      await repository.setCardHiddenIndefinitely("poe1", "The Doctor", false);
+      repository.setCardsHiddenIndefinitely(db, "poe1", ["The Doctor"], false);
       expect(repository.getIndefinitelyHiddenCards(db, "poe1").size).toBe(0);
       expect(repository.getIndefinitelyHiddenCards(db, "poe2")).toEqual(
         new Set(["The Nurse"]),
@@ -120,7 +120,7 @@ describe("CurrentSessionRepository", () => {
       await seedSessionCards(kysely, "visibility-session", [
         { cardName: "The Doctor", count: 1, hidePrice: true },
       ]);
-      await repository.setCardHiddenIndefinitely("poe1", "The Doctor", true);
+      repository.setCardsHiddenIndefinitely(db, "poe1", ["The Doctor"], true);
       db.exec(
         "CREATE TRIGGER fail_preference_delete BEFORE DELETE ON card_price_preferences BEGIN SELECT RAISE(ABORT, 'save failed'); END",
       );

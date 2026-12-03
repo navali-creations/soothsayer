@@ -419,6 +419,44 @@ describe("SessionDetailsSlice", () => {
   });
 
   describe("toggleCardHiddenIndefinitely", () => {
+    it.each(["poe1", "poe2", "export"])(
+      "blocks historical rule edits during %s",
+      async (reason) => {
+        store.setState((s) => {
+          if (reason === "export") s.cards.isTransferringConfig = true;
+          else
+            s.currentSession[
+              reason === "poe1" ? "poe1SessionInfo" : "poe2SessionInfo"
+            ] = { league: "Standard", startedAt: "now" };
+        });
+        await store
+          .getState()
+          .sessionDetails.toggleCardHiddenIndefinitely("The Nurse");
+        expect(
+          electron.session.setCardHiddenIndefinitely,
+        ).not.toHaveBeenCalled();
+        expect(
+          store.getState().sessionDetails.cardVisibilityError,
+        ).toBeTruthy();
+      },
+    );
+    it("keeps the rule reported by main when showing a historical price during a lock", async () => {
+      store.setState((s) => {
+        s.cards.isTransferringConfig = true;
+        s.sessionDetails.session!.cards[2].hideIndefinitely = true;
+      });
+      electron.session.updateCardPriceVisibility.mockResolvedValueOnce({
+        success: true,
+        hideIndefinitely: true,
+      });
+      await store
+        .getState()
+        .sessionDetails.toggleCardPriceVisibility("The Nurse");
+      expect(store.getState().sessionDetails.session?.cards[2]).toMatchObject({
+        hideIndefinitely: true,
+        price: { hidePrice: false },
+      });
+    });
     beforeEach(async () => {
       electron.sessions.getById.mockResolvedValue(makeSessionDetail());
       electron.session.getTimeline.mockResolvedValue(null);
@@ -612,7 +650,11 @@ describe("SessionDetailsSlice", () => {
       );
     });
 
-    it("clears the remembered choice when showing a card with the regular eye", async () => {
+    it("uses the saved rule returned by main when showing a card with the regular eye", async () => {
+      electron.session.updateCardPriceVisibility.mockResolvedValueOnce({
+        success: true,
+        hideIndefinitely: false,
+      });
       store.setState((state) => {
         state.sessionDetails.session!.cards[2].hideIndefinitely = true;
       });

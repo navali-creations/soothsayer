@@ -154,6 +154,9 @@ test.describe("Card Browsing Flow", () => {
     test.beforeEach(async ({ page }) => {
       await navigateTo(page, "/cards");
       await waitForRoute(page, "/cards", 10_000);
+      await page
+        .getByRole("button", { name: "Grid view", exact: true })
+        .click();
       // Clear any lingering search/filter state from prior tests
       await resetCardsFilters(page);
       // Wait for at least one card to render instead of a hard timeout
@@ -169,6 +172,238 @@ test.describe("Card Browsing Flow", () => {
       // The cards page should have some identifiable heading or content
       const pageContent = await page.textContent("main");
       expect(pageContent).toBeTruthy();
+    });
+
+    test("switches views, previews cards, and remembers table view after reloading", async ({
+      page,
+    }) => {
+      const grid = page.getByRole("button", { name: "Grid view", exact: true });
+      const table = page.getByRole("button", {
+        name: "Table view",
+        exact: true,
+      });
+      await expect(grid).toHaveAttribute("aria-pressed", "true");
+      await table.hover();
+      await expect(
+        page.getByRole("tooltip", { name: "Table view", exact: true }),
+      ).toBeVisible();
+      await table.click();
+      await expect(
+        page.getByRole("table", { name: "Divination cards" }),
+      ).toBeVisible();
+      await expect(
+        page
+          .getByRole("columnheader")
+          .filter({ hasNot: page.getByRole("button") }),
+      ).toHaveText(["Card name", "Rarity", "Boss card", "Disabled"]);
+      await expect(page.getByRole("columnheader").last()).toContainText(
+        "Indefinitely hidden",
+      );
+      await page.getByPlaceholder("Search cards...").fill("Rain of Chaos");
+      await page
+        .getByRole("link", { name: "Rain of Chaos", exact: true })
+        .hover();
+      await expect(
+        page
+          .locator('[popover="manual"]')
+          .filter({ has: page.getByTestId("divination-card") })
+          .filter({ hasText: "Rain of Chaos" }),
+      ).toBeVisible();
+      await expect
+        .poll(() =>
+          page.evaluate(() => window.electron.divinationCards.getViewMode()),
+        )
+        .toBe("table");
+      await page.reload();
+      await expect(table).toHaveAttribute("aria-pressed", "true");
+      await expect(
+        page.getByRole("table", { name: "Divination cards" }),
+      ).toBeVisible();
+      await grid.click();
+      await expect(
+        page.locator('ul[aria-label="Divination cards"]'),
+      ).toBeVisible();
+    });
+
+    test("sets and clears indefinite hiding from the table", async ({
+      page,
+    }) => {
+      const original = await dbQuery<{ hide_indefinitely: number }>(
+        page,
+        "SELECT hide_indefinitely FROM card_price_preferences WHERE game = ? AND card_name = ?",
+        ["poe1", "Rain of Chaos"],
+      );
+      try {
+        await page
+          .getByRole("button", { name: "Table view", exact: true })
+          .click();
+        await page.getByPlaceholder("Search cards...").fill("Rain of Chaos");
+        const hidden = page.getByRole("button", {
+          name: "Hide Rain of Chaos indefinitely",
+          exact: true,
+        });
+        if ((await hidden.getAttribute("aria-pressed")) !== "true")
+          await hidden.click();
+        await expect(hidden).toHaveAttribute("aria-pressed", "true");
+        await expect(hidden).toBeEnabled();
+        expect(
+          await dbQuery(
+            page,
+            "SELECT hide_indefinitely FROM card_price_preferences WHERE game = ? AND card_name = ?",
+            ["poe1", "Rain of Chaos"],
+          ),
+        ).toEqual([{ hide_indefinitely: 1 }]);
+        await page
+          .getByRole("button", { name: "Grid view", exact: true })
+          .click();
+        await expect(
+          page.getByRole("img", { name: "Hidden indefinitely" }),
+        ).toBeVisible();
+        await page
+          .getByRole("button", { name: "Table view", exact: true })
+          .click();
+        await hidden.click();
+        await expect(hidden).toHaveAttribute("aria-pressed", "false");
+        await expect(hidden).toBeEnabled();
+      } finally {
+        await page.evaluate(
+          (hidden) =>
+            window.electron.session.setCatalogueCardHidden(
+              "poe1",
+              "Rain of Chaos",
+              hidden,
+            ),
+          original[0]?.hide_indefinitely === 1,
+        );
+        if (!original.length)
+          await dbExec(
+            page,
+            "DELETE FROM card_price_preferences WHERE game = ? AND card_name = ?",
+            ["poe1", "Rain of Chaos"],
+          );
+        await page
+          .getByRole("button", { name: "Grid view", exact: true })
+          .click();
+      }
+    });
+
+    test("toggles every matching common card from the table header", async ({
+      page,
+    }) => {
+      await page
+        .getByRole("button", { name: "Table view", exact: true })
+        .click();
+      await page
+        .getByRole("combobox", { name: "Card rarity" })
+        .selectOption("4");
+      const names = await page.evaluate(async () => {
+        const options = {
+          searchQuery: "",
+          rarityFilter: 4 as const,
+          bossOnly: false,
+          disabledOnly: false,
+          hiddenOnly: false,
+          sortField: "name" as const,
+          sortDirection: "asc" as const,
+          currentPage: 1,
+          pageSize: 200,
+        };
+        const first = await window.electron.divinationCards.getPage(
+          "poe1",
+          options,
+        );
+        const names = first.cards.map((card) => card.name);
+        for (
+          let currentPage = 2;
+          currentPage <= first.totalPages;
+          currentPage++
+        )
+          names.push(
+            ...(
+              await window.electron.divinationCards.getPage("poe1", {
+                ...options,
+                currentPage,
+              })
+            ).cards.map((card) => card.name),
+          );
+        return names;
+      });
+      const original = await dbQuery<{
+        card_name: string;
+        hide_indefinitely: number;
+      }>(
+        page,
+        "SELECT card_name, hide_indefinitely FROM card_price_preferences WHERE game = ?",
+        ["poe1"],
+      );
+      try {
+        const hideAll = page.getByRole("button", {
+          name: "Hide all matching cards indefinitely",
+          exact: true,
+        });
+        const showAll = page.getByRole("button", {
+          name: "Stop hiding all matching cards indefinitely",
+          exact: true,
+        });
+        if (await showAll.isVisible()) await showAll.click();
+        await expect(hideAll).toBeEnabled();
+        await hideAll.click();
+        await expect(showAll).toHaveAttribute("aria-pressed", "true");
+        const hidden = await dbQuery<{ card_name: string }>(
+          page,
+          "SELECT card_name FROM card_price_preferences WHERE game = ? AND hide_indefinitely = 1",
+          ["poe1"],
+        );
+        const otherHidden = original
+          .filter(
+            (row) =>
+              row.hide_indefinitely === 1 && !names.includes(row.card_name),
+          )
+          .map((row) => row.card_name)
+          .sort();
+        expect(
+          hidden
+            .filter((row) => !names.includes(row.card_name))
+            .map((row) => row.card_name)
+            .sort(),
+        ).toEqual(otherHidden);
+        expect(names.length).toBeGreaterThan(0);
+        expect(
+          names.every((name) => hidden.some((row) => row.card_name === name)),
+        ).toBe(true);
+        await showAll.click();
+        await expect(hideAll).toHaveAttribute("aria-pressed", "false");
+        const after = await dbQuery<{ card_name: string }>(
+          page,
+          "SELECT card_name FROM card_price_preferences WHERE game = ? AND hide_indefinitely = 1",
+          ["poe1"],
+        );
+        expect(after.every((row) => !names.includes(row.card_name))).toBe(true);
+        expect(after.map((row) => row.card_name).sort()).toEqual(otherHidden);
+      } finally {
+        await page.evaluate(
+          async ({ names, original }) => {
+            for (const name of names)
+              await window.electron.session.setCatalogueCardHidden(
+                "poe1",
+                name,
+                original.find((row) => row.card_name === name)
+                  ?.hide_indefinitely === 1,
+              );
+          },
+          { names, original },
+        );
+        for (const name of names)
+          if (!original.some((row) => row.card_name === name))
+            await dbExec(
+              page,
+              "DELETE FROM card_price_preferences WHERE game = ? AND card_name = ?",
+              ["poe1", name],
+            );
+        await page
+          .getByRole("button", { name: "Grid view", exact: true })
+          .click();
+      }
     });
 
     test("imports and exports indefinite filters while keeping hidden cards in the normal list", async ({
@@ -308,6 +543,21 @@ test.describe("Card Browsing Flow", () => {
       await seedSessionPrerequisites(page);
       await startSession(page, "poe1", "Standard");
       try {
+        await page
+          .getByRole("button", { name: "Table view", exact: true })
+          .click();
+        await expect(
+          page.getByRole("button", {
+            name: /Hide all matching cards indefinitely/,
+          }),
+        ).toBeDisabled();
+        await expect(
+          page
+            .getByRole("row")
+            .filter({ has: page.getByRole("rowheader") })
+            .first()
+            .getByRole("button", { name: /Hide .+ indefinitely/ }),
+        ).toBeDisabled();
         const trigger = page.getByRole("button", {
           name: "Hidden-card config",
         });
@@ -324,7 +574,7 @@ test.describe("Card Browsing Flow", () => {
           ),
         ).toEqual({
           success: false,
-          error: "Finish the current session before importing hidden cards.",
+          error: "Finish all active sessions before importing hidden cards.",
         });
         await stopSession(page, "poe1");
         await expect(
@@ -333,6 +583,9 @@ test.describe("Card Browsing Flow", () => {
         await page.keyboard.press("Escape");
       } finally {
         await stopSession(page, "poe1");
+        await page
+          .getByRole("button", { name: "Grid view", exact: true })
+          .click();
       }
     });
 
@@ -347,6 +600,15 @@ test.describe("Card Browsing Flow", () => {
       await expect(
         page.getByRole("button", { name: "Export config" }),
       ).toBeVisible();
+      const menu = page.locator('div[popover="auto"]').filter({
+        has: page.getByRole("button", { name: "Export config", exact: true }),
+      });
+      expect(
+        await menu.evaluate((element) => ({
+          horizontal: element.scrollWidth > element.clientWidth,
+          vertical: element.scrollHeight > element.clientHeight,
+        })),
+      ).toEqual({ horizontal: false, vertical: false });
       await expect(
         page.getByRole("button", { name: "Import config" }),
       ).toBeVisible();
@@ -377,7 +639,7 @@ test.describe("Card Browsing Flow", () => {
       await bossFilter.hover();
       await expect(
         page.getByRole("tooltip", {
-          name: "Show boss-exclusive cards, which do not drop from Stacked Decks.",
+          name: "Show cards whose drops may be restricted to specific content or encounters. These do not drop from Stacked Decks.",
         }),
       ).toBeVisible();
       await disabledFilter.hover();

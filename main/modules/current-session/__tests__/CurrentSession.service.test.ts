@@ -33,6 +33,7 @@ const {
   mockStopAutoRefresh,
   mockDataStoreAddCard,
   mockGetAllTimeStats,
+  mockGetFilteredCardNames,
   mockSettingsGet,
   mockAppPerformanceStartFreshCapture,
   mockAppPerformanceStopCapture,
@@ -70,6 +71,7 @@ const {
   mockStopAutoRefresh: vi.fn(),
   mockDataStoreAddCard: vi.fn(),
   mockGetAllTimeStats: vi.fn(),
+  mockGetFilteredCardNames: vi.fn(),
   mockSettingsGet: vi.fn().mockResolvedValue(null),
   mockAppPerformanceStartFreshCapture: vi.fn().mockResolvedValue({
     capture: null,
@@ -110,6 +112,12 @@ vi.mock("electron", async () => {
     dialog: { ...mock.dialog, showOpenDialog: vi.fn() },
   };
 });
+
+vi.mock("~/main/modules/divination-cards/DivinationCards.service", () => ({
+  DivinationCardsService: {
+    getInstance: () => ({ getFilteredCardNames: mockGetFilteredCardNames }),
+  },
+}));
 
 // ─── Mock crypto for deterministic UUIDs ─────────────────────────────────────
 let uuidCounter = 0;
@@ -259,6 +267,7 @@ describe("CurrentSessionService", () => {
 
     // Reset all mocks
     mockIpcHandle.mockReset();
+    mockGetFilteredCardNames.mockReset().mockResolvedValue([]);
     mockGetAllWindows.mockReset().mockReturnValue([mockMainWindow]);
     mockWebContentsSend.mockReset();
     mockPerfLog.mockReset();
@@ -2043,6 +2052,334 @@ describe("CurrentSessionService", () => {
   });
 
   describe("indefinite card visibility", () => {
+    const bulkOptions = {
+      context: { league: null, raritySource: "poe.ninja", filterId: null },
+      searchQuery: "",
+      rarityFilter: 4 as const,
+      bossOnly: false,
+      disabledOnly: false,
+      hiddenOnly: false,
+      sortField: "name" as const,
+      sortDirection: "asc" as const,
+      currentPage: 2,
+      pageSize: 1,
+    };
+    it("keeps the displayed rarity context while a bulk edit waits in the session queue", async () => {
+      const { DivinationCardsService } = await vi.importActual<
+        typeof import("~/main/modules/divination-cards/DivinationCards.service")
+      >("~/main/modules/divination-cards/DivinationCards.service");
+      const catalogue = Object.create(DivinationCardsService.prototype);
+      const getAllByGame = vi.fn().mockResolvedValue([
+        { name: "Original common", rarity: 4, filterRarity: 1, inPool: true },
+        { name: "New common", rarity: 1, filterRarity: 4, inPool: true },
+      ]);
+      catalogue.repository = {
+        getAllByGame,
+        getHiddenCardNames: async () => new Set(),
+      };
+      catalogue.settingsStore = { get: mockSettingsGet };
+      mockGetFilteredCardNames.mockImplementation((game, options) =>
+        catalogue.getFilteredCardNames(game, options),
+      );
+      const blocker = Promise.withResolvers<void>();
+      (service as any).sessionMutations.set("poe1", blocker.promise);
+      const editing = service.setFilteredCardsHidden(
+        "poe1",
+        {
+          ...bulkOptions,
+          context: {
+            league: "Settlers",
+            raritySource: "poe.ninja",
+            filterId: null,
+          },
+        },
+        true,
+      );
+      mockSettingsGet.mockResolvedValue("filter");
+      blocker.resolve();
+      expect(await editing).toEqual({ success: true, count: 1 });
+      expect(getAllByGame).toHaveBeenCalledWith(
+        "poe1",
+        "Settlers",
+        null,
+        false,
+      );
+      expect(
+        testDb.db
+          .prepare(
+            "SELECT card_name FROM card_price_preferences WHERE hide_indefinitely = 1",
+          )
+          .all(),
+      ).toEqual([{ card_name: "Original common" }]);
+    });
+
+    it("blocks rules for either game when the other game has an active session", async () => {
+      await seedDivinationCard(testDb.kysely, {
+        name: "Rain of Chaos",
+        game: "poe2",
+      });
+      await service.startSession("poe1", "Settlers");
+      expect(
+        await service.setCatalogueCardHidden("poe2", "Rain of Chaos", true),
+      ).toMatchObject({ success: false });
+      expect(
+        await service.setFilteredCardsHidden("poe2", bulkOptions, true),
+      ).toMatchObject({ success: false });
+      await expect(
+        service.importIndefinitelyHiddenCards("poe2", ["Rain of Chaos"]),
+      ).rejects.toThrow("Finish all active sessions");
+      await expect(
+        service.setCardHiddenIndefinitely(
+          "poe2",
+          "Rain of Chaos",
+          true,
+          "past-session",
+        ),
+      ).rejects.toThrow("Finish all active sessions");
+      expect(
+        testDb.db.prepare("SELECT * FROM card_price_preferences").all(),
+      ).toEqual([]);
+    });
+
+    it("blocks all rule paths until a config export closes and broadcasts the lock", async () => {
+      mockGetAllWindows.mockReturnValue([
+        {
+          webContents: {
+            send: () => {
+              throw new Error("Window closed");
+            },
+          },
+        },
+        mockMainWindow,
+      ]);
+      await seedDivinationCard(testDb.kysely, { name: "Rain of Chaos" });
+      vi.mocked(BrowserWindow.fromWebContents).mockReturnValue(
+        mockMainWindow as unknown as BrowserWindow,
+      );
+      const picker = Promise.withResolvers<{
+        canceled: boolean;
+        filePath?: string;
+      }>();
+      vi.mocked(dialog.showSaveDialog).mockReturnValueOnce(picker.promise);
+      const event = { sender: { id: 1 } };
+      const active = getIpcHandler(
+        mockIpcHandle,
+        CurrentSessionChannel.GetCardRuleEditState,
+      );
+      const exporting = getIpcHandler(
+        mockIpcHandle,
+        CurrentSessionChannel.ExportCardFilterConfig,
+      )(event, "poe1");
+      try {
+        expect(active(event)).toEqual({
+          isTransferring: true,
+          isStopping: false,
+        });
+        expect(
+          await service.setCatalogueCardHidden("poe1", "Rain of Chaos", true),
+        ).toMatchObject({
+          success: false,
+          error: expect.stringContaining("config transfer"),
+        });
+        expect(
+          await service.setFilteredCardsHidden("poe2", bulkOptions, true),
+        ).toMatchObject({ success: false });
+        await expect(
+          service.setCardHiddenIndefinitely(
+            "poe1",
+            "Rain of Chaos",
+            true,
+            "past-session",
+          ),
+        ).rejects.toThrow("config transfer");
+        expect(mockWebContentsSend).toHaveBeenCalledWith(
+          CurrentSessionChannel.CardRuleEditStateChanged,
+          { isTransferring: true, isStopping: false },
+        );
+      } finally {
+        picker.resolve({ canceled: true });
+        await exporting;
+        vi.mocked(BrowserWindow.fromWebContents).mockReset();
+        vi.mocked(dialog.showSaveDialog).mockReset();
+      }
+      expect(active(event)).toEqual({
+        isTransferring: false,
+        isStopping: false,
+      });
+      expect(mockWebContentsSend).toHaveBeenCalledWith(
+        CurrentSessionChannel.CardRuleEditStateChanged,
+        { isTransferring: false, isStopping: false },
+      );
+      const { assertTrustedSender, IpcValidationError } = await import(
+        "~/main/utils/ipc-validation"
+      );
+      vi.mocked(assertTrustedSender).mockImplementationOnce(() => {
+        throw new IpcValidationError("transfer", "untrusted sender");
+      });
+      expect(active({ sender: { id: 999 } })).toMatchObject({ success: false });
+      expect(
+        await service.setCatalogueCardHidden("poe1", "Rain of Chaos", true),
+      ).toEqual({ success: true });
+    });
+
+    it("updates all filtered cards atomically across pages and leaves other rules alone", async () => {
+      const names = Array.from({ length: 25 }, (_, i) => `Common ${i}`);
+      mockGetFilteredCardNames.mockResolvedValue(names);
+      testDb.db
+        .prepare(
+          "INSERT INTO card_price_preferences (game, card_name, hide_indefinitely) VALUES (?, ?, ?)",
+        )
+        .run("poe1", "Rare card", 1);
+      const handler = getIpcHandler(
+        mockIpcHandle,
+        CurrentSessionChannel.SetFilteredCardsHidden,
+      );
+      const event = { sender: { id: 1 } };
+      expect(await handler(event, "poe1", bulkOptions, true)).toEqual({
+        success: true,
+        count: 25,
+      });
+      expect(mockGetFilteredCardNames).toHaveBeenCalledWith(
+        "poe1",
+        bulkOptions,
+      );
+      expect(
+        testDb.db
+          .prepare(
+            "SELECT count(*) AS count FROM card_price_preferences WHERE hide_indefinitely = 1",
+          )
+          .get(),
+      ).toEqual({ count: 26 });
+      expect(await handler(event, "poe1", bulkOptions, false)).toEqual({
+        success: true,
+        count: 25,
+      });
+      expect(
+        testDb.db
+          .prepare(
+            "SELECT card_name FROM card_price_preferences WHERE hide_indefinitely = 1",
+          )
+          .all(),
+      ).toEqual([{ card_name: "Rare card" }]);
+      expect(await handler(event, "poe1", bulkOptions, false)).toEqual({
+        success: true,
+        count: 0,
+      });
+    });
+    it("rolls back the complete bulk edit if one preference cannot be saved", async () => {
+      mockGetFilteredCardNames.mockResolvedValue(["The Doctor", "Rejected"]);
+      testDb.db.exec(
+        "CREATE TRIGGER reject_test_preference BEFORE INSERT ON card_price_preferences WHEN NEW.card_name = 'Rejected' BEGIN SELECT RAISE(FAIL, 'blocked'); END",
+      );
+      await expect(
+        service.setFilteredCardsHidden("poe1", bulkOptions, true),
+      ).rejects.toThrow("blocked");
+      expect(
+        testDb.db.prepare("SELECT * FROM card_price_preferences").all(),
+      ).toEqual([]);
+    });
+    it("rejects bulk changes queued behind a session start", async () => {
+      const starting = service.startSession("poe1", "Settlers");
+      const editing = service.setFilteredCardsHidden("poe1", bulkOptions, true);
+      await starting;
+      expect(await editing).toEqual({
+        success: false,
+        error: "Finish all active sessions before changing hidden cards.",
+      });
+      expect(mockGetFilteredCardNames).not.toHaveBeenCalled();
+    });
+    it.each([false, true])(
+      "rejects a shutdown arriving after the bulk query starts: %s",
+      async (afterQuery) => {
+        const selected = Promise.withResolvers<string[]>();
+        mockGetFilteredCardNames.mockReturnValueOnce(selected.promise);
+        const editing = service.setFilteredCardsHidden(
+          "poe1",
+          bulkOptions,
+          true,
+        );
+        if (afterQuery)
+          await vi.waitFor(() =>
+            expect(mockGetFilteredCardNames).toHaveBeenCalled(),
+          );
+        const stopping = expect(service.stopSession("poe1")).rejects.toThrow(
+          "No active session",
+        );
+        selected.resolve(["The Doctor"]);
+        expect(await editing).toEqual({
+          success: false,
+          error: "Finish all active sessions before changing hidden cards.",
+        });
+        await stopping;
+        expect(
+          testDb.db.prepare("SELECT * FROM card_price_preferences").all(),
+        ).toEqual([]);
+      },
+    );
+    it("rejects a catalogue rule edit when a queued session start finishes first", async () => {
+      await seedDivinationCard(testDb.kysely, { name: "Rain of Chaos" });
+      const starting = service.startSession("poe1", "Settlers");
+      const editing = service.setCatalogueCardHidden(
+        "poe1",
+        "Rain of Chaos",
+        true,
+      );
+      await starting;
+      expect(await editing).toEqual({
+        success: false,
+        error: "Finish all active sessions before changing hidden cards.",
+      });
+      expect(
+        testDb.db.prepare("SELECT * FROM card_price_preferences").all(),
+      ).toEqual([]);
+    });
+    it("edits catalogue rules between sessions and refreshes the remembered state for later drops", async () => {
+      await seedDivinationCard(testDb.kysely, { name: "Rain of Chaos" });
+      const handler = getIpcHandler(
+        mockIpcHandle,
+        CurrentSessionChannel.SetCatalogueCardHidden,
+      );
+      const event = { sender: { id: 1 } };
+      expect(await handler(event, "poe2", "Rain of Chaos", true)).toEqual({
+        success: false,
+        error: "Unknown card for this game",
+      });
+      expect(await handler(event, "poe1", "Unknown card", true)).toMatchObject({
+        success: false,
+      });
+      expect(await handler(event, "poe1", "Rain of Chaos", true)).toEqual({
+        success: true,
+      });
+      await service.startSession("poe1", "Settlers");
+      await service.addCard(
+        "poe1",
+        "Settlers",
+        "Rain of Chaos",
+        "catalogue-hidden",
+      );
+      expect((await service.getCurrentSession("poe1"))?.cards[0]).toMatchObject(
+        { hideIndefinitely: true, price: { hidePrice: true } },
+      );
+      expect(await handler(event, "poe1", "Rain of Chaos", false)).toEqual({
+        success: false,
+        error: "Finish all active sessions before changing hidden cards.",
+      });
+      await service.stopSession("poe1");
+      expect(await handler(event, "poe1", "Rain of Chaos", false)).toEqual({
+        success: true,
+      });
+      await service.startSession("poe1", "Settlers");
+      await service.addCard(
+        "poe1",
+        "Settlers",
+        "Rain of Chaos",
+        "catalogue-visible",
+      );
+      expect((await service.getCurrentSession("poe1"))?.cards[0]).toMatchObject(
+        { hideIndefinitely: false, price: { hidePrice: false } },
+      );
+    });
+
     it("round-trips persisted rules through the registered import and export handlers", async () => {
       const directory = await mkdtemp(
         join(tmpdir(), "soothsayer-card-filter-wiring-"),
@@ -2114,7 +2451,7 @@ describe("CurrentSessionService", () => {
       );
       expect(await handler({ sender: { id: 1 } }, "poe1")).toEqual({
         success: false,
-        error: "Finish the current session before importing hidden cards.",
+        error: "Finish all active sessions before importing hidden cards.",
       });
       expect(dialog.showOpenDialog).not.toHaveBeenCalled();
     });
@@ -2133,19 +2470,50 @@ describe("CurrentSessionService", () => {
       try {
         await cleanupStarted.promise;
         expect(service.isSessionActive("poe1")).toBe(false);
+        const editState = getIpcHandler(
+          mockIpcHandle,
+          CurrentSessionChannel.GetCardRuleEditState,
+        );
+        expect(editState({ sender: { id: 1 } })).toEqual({
+          isTransferring: false,
+          isStopping: true,
+        });
+        expect(mockWebContentsSend).toHaveBeenCalledWith(
+          CurrentSessionChannel.CardRuleEditStateChanged,
+          { isTransferring: false, isStopping: true },
+        );
         const handler = getIpcHandler(
           mockIpcHandle,
           CurrentSessionChannel.ImportCardFilterConfig,
         );
+        expect(
+          await getIpcHandler(
+            mockIpcHandle,
+            CurrentSessionChannel.SetCatalogueCardHidden,
+          )({ sender: { id: 1 } }, "poe1", "Rain of Chaos", true),
+        ).toEqual({
+          success: false,
+          error: "Finish all active sessions before changing hidden cards.",
+        });
         expect(await handler({ sender: { id: 1 } }, "poe1")).toEqual({
           success: false,
-          error: "Finish the current session before importing hidden cards.",
+          error: "Finish all active sessions before importing hidden cards.",
         });
         expect(dialog.showOpenDialog).not.toHaveBeenCalled();
       } finally {
         finishCleanup.resolve();
         await stopping;
         cleanup.mockRestore();
+        expect(
+          getIpcHandler(
+            mockIpcHandle,
+            CurrentSessionChannel.GetCardRuleEditState,
+          )({ sender: { id: 1 } }),
+        ).toEqual({ isTransferring: false, isStopping: false });
+        expect(mockWebContentsSend).toHaveBeenCalledWith(
+          CurrentSessionChannel.CardRuleEditStateChanged,
+          { isTransferring: false, isStopping: false },
+        );
       }
     });
 
@@ -2154,7 +2522,7 @@ describe("CurrentSessionService", () => {
       const starting = service.startSession("poe1", "Settlers");
       const importing = expect(
         service.importIndefinitelyHiddenCards("poe1", ["Rain of Chaos"]),
-      ).rejects.toThrow("Finish the current session");
+      ).rejects.toThrow("Finish all active sessions");
       await Promise.all([starting, importing]);
       expect(service.isSessionActive("poe1")).toBe(true);
       expect(
@@ -2169,7 +2537,7 @@ describe("CurrentSessionService", () => {
       await service.startSession("poe1", "Settlers");
       await expect(
         service.importIndefinitelyHiddenCards("poe1", ["Rain of Chaos"]),
-      ).rejects.toThrow("Finish the current session");
+      ).rejects.toThrow("Finish all active sessions");
       expect(
         testDb.db
           .prepare("SELECT * FROM card_price_preferences WHERE game = ?")
@@ -2192,6 +2560,10 @@ describe("CurrentSessionService", () => {
     });
 
     const cardName = "Rain of Chaos";
+    const rememberCardBeforeSession = async () => {
+      await seedDivinationCard(testDb.kysely, { name: cardName });
+      await service.setCatalogueCardHidden("poe1", cardName, true);
+    };
     const prepareHiddenCard = async () => {
       await service.startSession("poe1", "Settlers");
       await service.addCard("poe1", "Settlers", cardName, "remembered-first");
@@ -2203,12 +2575,54 @@ describe("CurrentSessionService", () => {
       );
     };
 
-    it("preserves the remembered rule when an edit arrives during session shutdown", async () => {
+    it("rejects a historical rule write if an export starts during its session lookup", async () => {
       await prepareHiddenCard();
-      await service.setCardHiddenIndefinitely("poe1", cardName, true);
+      const sessionId = service.getActiveSessionInfo("poe1")!.sessionId;
+      await service.stopSession("poe1");
+      const lookup = Promise.withResolvers<any>();
+      const reading = vi
+        .spyOn(CurrentSessionRepository.prototype, "getSessionById")
+        .mockReturnValueOnce(lookup.promise);
+      const editing = expect(
+        service.setCardHiddenIndefinitely("poe1", cardName, true, sessionId),
+      ).rejects.toThrow("config transfer");
+      await vi.waitFor(() => expect(reading).toHaveBeenCalled());
+      vi.mocked(BrowserWindow.fromWebContents).mockReturnValue(
+        mockMainWindow as unknown as BrowserWindow,
+      );
+      const picker = Promise.withResolvers<{ canceled: boolean }>();
+      vi.mocked(dialog.showSaveDialog).mockReturnValueOnce(picker.promise);
+      const exporting = getIpcHandler(
+        mockIpcHandle,
+        CurrentSessionChannel.ExportCardFilterConfig,
+      )({ sender: { id: 1 } }, "poe1");
+      try {
+        lookup.resolve({ id: sessionId, game: "poe1" });
+        await editing;
+        expect(
+          testDb.db.prepare("SELECT * FROM card_price_preferences").all(),
+        ).toEqual([]);
+      } finally {
+        lookup.resolve({ id: sessionId, game: "poe1" });
+        picker.resolve({ canceled: true });
+        await exporting;
+        reading.mockRestore();
+        vi.mocked(BrowserWindow.fromWebContents).mockReset();
+        vi.mocked(dialog.showSaveDialog).mockReset();
+      }
+    });
+
+    it("preserves the remembered rule when an edit arrives during session shutdown", async () => {
+      await rememberCardBeforeSession();
+      await prepareHiddenCard();
       const stopping = service.stopSession("poe1");
       await expect(
-        service.setCardHiddenIndefinitely("poe1", cardName, false),
+        service.setCardHiddenIndefinitely(
+          "poe1",
+          cardName,
+          false,
+          "past-session",
+        ),
       ).rejects.toThrow("The session is stopping");
       await stopping;
       expect(
@@ -2267,9 +2681,9 @@ describe("CurrentSessionService", () => {
       expect(live?.totals?.totalValue).toBe(1.5);
     });
 
-    it("does not absorb another game's drop into a failing preference transaction", async () => {
+    it("preserves rules while showing a card during active sessions in both games", async () => {
+      await rememberCardBeforeSession();
       await prepareHiddenCard();
-      await service.setCardHiddenIndefinitely("poe1", cardName, true);
       await seedLeague(testDb.kysely, { game: "poe2", name: "Standard" });
       await service.startSession("poe2", "Standard");
       let otherDrop: Promise<void> | undefined;
@@ -2286,26 +2700,27 @@ describe("CurrentSessionService", () => {
         CREATE TRIGGER schedule_other_drop AFTER UPDATE ON session_cards
         WHEN NEW.card_name = 'Rain of Chaos'
         BEGIN SELECT schedule_other_game_drop(); END;
-        CREATE TRIGGER fail_preference_delete BEFORE DELETE ON card_price_preferences
-        BEGIN SELECT RAISE(ABORT, 'save failed'); END;
       `);
-      await expect(
-        service.updateCardPriceVisibility("poe1", "current", cardName, false),
-      ).rejects.toThrow("save failed");
+      await service.updateCardPriceVisibility(
+        "poe1",
+        "current",
+        cardName,
+        false,
+      );
       expect(otherDrop).toBeDefined();
       await otherDrop;
       expect((await service.getCurrentSession("poe2"))?.cards[0]).toMatchObject(
         { name: "The Doctor", count: 1 },
       );
       expect((await service.getCurrentSession("poe1"))?.cards[0]).toMatchObject(
-        { hideIndefinitely: true, price: { hidePrice: true } },
+        { hideIndefinitely: true, price: { hidePrice: false } },
       );
       expect(testDb.db.inTransaction).toBe(false);
     });
 
     it("keeps a saved rule when the requested session contains no matching card", async () => {
+      await rememberCardBeforeSession();
       await prepareHiddenCard();
-      await service.setCardHiddenIndefinitely("poe1", cardName, true);
       await service.stopSession("poe1");
       await service.startSession("poe1", "Settlers");
       await expect(
@@ -2323,9 +2738,9 @@ describe("CurrentSessionService", () => {
     });
 
     it("remembers hides across sessions, leagues and service restarts without changing counts or history", async () => {
+      await rememberCardBeforeSession();
       await prepareHiddenCard();
       const firstSessionId = service.getActiveSessionInfo("poe1")!.sessionId;
-      await service.setCardHiddenIndefinitely("poe1", cardName, true);
       expect(
         (await service.getCurrentSession("poe1"))?.cards[0].hideIndefinitely,
       ).toBe(true);
@@ -2380,6 +2795,7 @@ describe("CurrentSessionService", () => {
         .executeTakeFirstOrThrow();
       expect(history.hide_price).toBe(1);
       await service.stopSession("poe1");
+      await service.setCatalogueCardHidden("poe1", cardName, false);
       await service.startSession("poe1", "Settlers");
       await service.addCard("poe1", "Settlers", cardName, "remembered-cleared");
       expect((await service.getCurrentSession("poe1"))?.cards[0]).toMatchObject(
@@ -2388,8 +2804,8 @@ describe("CurrentSessionService", () => {
     });
 
     it("keeps game preferences independent", async () => {
+      await rememberCardBeforeSession();
       await prepareHiddenCard();
-      await service.setCardHiddenIndefinitely("poe1", cardName, true);
       await seedLeague(testDb.kysely, { game: "poe2", name: "Standard" });
       await service.startSession("poe2", "Standard");
       await service.addCard("poe2", "Standard", cardName, "other-game");
@@ -2399,6 +2815,7 @@ describe("CurrentSessionService", () => {
     });
 
     it("preserves remembered hides when clearing the threshold and leaves this session hidden when disabled", async () => {
+      await rememberCardBeforeSession();
       await service.setCardPriceThreshold("poe1", 2);
       await service.startSession("poe1", "Settlers");
       await service.addCard(
@@ -2407,16 +2824,23 @@ describe("CurrentSessionService", () => {
         cardName,
         "threshold-remembered",
       );
-      await service.setCardHiddenIndefinitely("poe1", cardName, true);
       await service.setCardPriceThreshold("poe1", 0);
       expect(
         (await service.getCurrentSession("poe1"))?.cards[0].price?.hidePrice,
       ).toBe(true);
-      await service.setCardHiddenIndefinitely("poe1", cardName, false);
+      await expect(
+        service.setCardHiddenIndefinitely(
+          "poe1",
+          cardName,
+          false,
+          "past-session",
+        ),
+      ).rejects.toThrow("Finish all active sessions");
       expect((await service.getCurrentSession("poe1"))?.cards[0]).toMatchObject(
-        { hideIndefinitely: false, price: { hidePrice: true } },
+        { hideIndefinitely: true, price: { hidePrice: true } },
       );
       await service.stopSession("poe1");
+      await service.setCatalogueCardHidden("poe1", cardName, false);
       await service.startSession("poe1", "Settlers");
       await service.addCard("poe1", "Settlers", cardName, "next-visible");
       expect(
@@ -2468,26 +2892,36 @@ describe("CurrentSessionService", () => {
       );
     });
 
-    it("updates the live preference when changed from history and clears it when showing a historical card", async () => {
+    it("blocks historical rule edits during tracking and preserves the rule when showing historical prices", async () => {
       await prepareHiddenCard();
       const sessionId = service.getActiveSessionInfo("poe1")!.sessionId;
       await service.stopSession("poe1");
-      await service.startSession("poe1", "Settlers");
-      await service.addCard(
-        "poe1",
-        "Settlers",
-        cardName,
-        "current-visible-history-rule",
-      );
       await service.setCardHiddenIndefinitely(
         "poe1",
         cardName,
         true,
         sessionId,
       );
-      expect((await service.getCurrentSession("poe1"))?.cards[0]).toMatchObject(
-        { hideIndefinitely: true, price: { hidePrice: false } },
+      await service.startSession("poe1", "Settlers");
+      await service.addCard(
+        "poe1",
+        "Settlers",
+        cardName,
+        "historical-locked-rule",
       );
+      await expect(
+        service.setCardHiddenIndefinitely("poe1", cardName, false, sessionId),
+      ).rejects.toThrow("Finish all active sessions");
+      await service.updateCardPriceVisibility(
+        "poe1",
+        sessionId,
+        cardName,
+        false,
+      );
+      expect((await service.getCurrentSession("poe1"))?.cards[0]).toMatchObject(
+        { hideIndefinitely: true, price: { hidePrice: true } },
+      );
+      await service.stopSession("poe1");
       await service.updateCardPriceVisibility(
         "poe1",
         sessionId,
@@ -2495,13 +2929,8 @@ describe("CurrentSessionService", () => {
         false,
       );
       expect(
-        (await service.getCurrentSession("poe1"))?.cards[0].hideIndefinitely,
-      ).toBe(false);
-      expect(
-        testDb.db
-          .prepare("SELECT hide_price FROM session_cards WHERE session_id = ?")
-          .get(sessionId),
-      ).toEqual({ hide_price: 0 });
+        testDb.db.prepare("SELECT * FROM card_price_preferences").all(),
+      ).toEqual([]);
     });
 
     it("rejects missing sessions and sessions from another game before changing a preference", async () => {
@@ -2532,32 +2961,45 @@ describe("CurrentSessionService", () => {
       ).toBe(false);
     });
 
-    it("rejects missing sessions, missing cards and visible cards", async () => {
-      await expect(
-        service.setCardHiddenIndefinitely("poe1", cardName, true),
-      ).rejects.toThrow("No active session");
+    it("rejects missing sessions, missing cards and visible historical cards", async () => {
       await service.startSession("poe1", "Settlers");
-      await expect(
-        service.setCardHiddenIndefinitely("poe1", cardName, true),
-      ).rejects.toThrow("Only hidden cards");
+      const sessionId = service.getActiveSessionInfo("poe1")!.sessionId;
       await service.addCard("poe1", "Settlers", cardName, "visible-first");
+      await service.stopSession("poe1");
       await expect(
-        service.setCardHiddenIndefinitely("poe1", cardName, true),
+        service.setCardHiddenIndefinitely("poe1", "missing", true, sessionId),
+      ).rejects.toThrow("Only hidden cards");
+      await expect(
+        service.setCardHiddenIndefinitely("poe1", cardName, true, sessionId),
       ).rejects.toThrow("Only hidden cards");
     });
 
-    it("keeps cache and session unchanged if saving fails", async () => {
+    it("keeps the rule cache and historical prices unchanged if saving fails", async () => {
       await prepareHiddenCard();
+      const sessionId = service.getActiveSessionInfo("poe1")!.sessionId;
+      await service.stopSession("poe1");
       const save = vi
-        .spyOn(CurrentSessionRepository.prototype, "setCardHiddenIndefinitely")
-        .mockRejectedValueOnce(new Error("save failed"));
+        .spyOn(CurrentSessionRepository.prototype, "setCardsHiddenIndefinitely")
+        .mockImplementationOnce(() => {
+          throw new Error("save failed");
+        });
       await expect(
-        service.setCardHiddenIndefinitely("poe1", cardName, true),
+        service.setCardHiddenIndefinitely("poe1", cardName, true, sessionId),
       ).rejects.toThrow("save failed");
-      expect((await service.getCurrentSession("poe1"))?.cards[0]).toMatchObject(
-        { hideIndefinitely: false, price: { hidePrice: true } },
-      );
+      expect(
+        testDb.db.prepare("SELECT * FROM card_price_preferences").all(),
+      ).toEqual([]);
+      expect(
+        testDb.db
+          .prepare("SELECT hide_price FROM session_cards WHERE session_id = ?")
+          .get(sessionId),
+      ).toEqual({ hide_price: 1 });
       save.mockRestore();
+      await service.startSession("poe1", "Settlers");
+      await service.addCard("poe1", "Settlers", cardName, "after-failed-rule");
+      expect((await service.getCurrentSession("poe1"))?.cards[0]).toMatchObject(
+        { hideIndefinitely: false, price: { hidePrice: false } },
+      );
     });
   });
 

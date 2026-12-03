@@ -8,7 +8,7 @@ import {
 import type { Database } from "~/main/modules/database";
 import type { Rarity } from "~/types/data-stores";
 
-import type { DivinationCardDTO } from "./DivinationCards.dto";
+import type { CardsViewMode, DivinationCardDTO } from "./DivinationCards.dto";
 import {
   DivinationCardsMapper,
   type DivinationCardWithRarityRow,
@@ -37,6 +37,25 @@ const BASE_CARD_COLUMNS = [
  * Handles all database operations using Kysely
  */
 export class DivinationCardsRepository {
+  async getViewMode(): Promise<CardsViewMode> {
+    const row = await this.kysely
+      .selectFrom("app_metadata")
+      .select("value")
+      .where("key", "=", "cards_view_mode")
+      .executeTakeFirst();
+    return row?.value === "table" ? "table" : "grid";
+  }
+
+  async setViewMode(viewMode: CardsViewMode): Promise<void> {
+    await this.kysely
+      .insertInto("app_metadata")
+      .values({ key: "cards_view_mode", value: viewMode })
+      .onConflict((conflict) =>
+        conflict.column("key").doUpdateSet({ value: viewMode }),
+      )
+      .execute();
+  }
+
   async getHiddenCardNames(game: "poe1" | "poe2"): Promise<Set<string>> {
     const rows = await this.kysely
       .selectFrom("card_price_preferences")

@@ -64,7 +64,7 @@ describe("HeaderSubtitle", () => {
     expect(screen.getByText("Unknown")).toBeInTheDocument();
   });
 
-  it("shows Boss-exclusive badge when fromBoss is true", () => {
+  it("shows Content-specific badge when fromBoss is true", () => {
     renderWithProviders(
       <HeaderSubtitle
         rarity={1 as any}
@@ -73,10 +73,10 @@ describe("HeaderSubtitle", () => {
         inPool={true}
       />,
     );
-    expect(screen.getByText("Boss-exclusive")).toBeInTheDocument();
+    expect(screen.getByText("Content-specific")).toBeInTheDocument();
   });
 
-  it("does not show Boss-exclusive badge when fromBoss is false", () => {
+  it("does not show Content-specific badge when fromBoss is false", () => {
     renderWithProviders(
       <HeaderSubtitle
         rarity={1 as any}
@@ -85,7 +85,7 @@ describe("HeaderSubtitle", () => {
         inPool={true}
       />,
     );
-    expect(screen.queryByText("Boss-exclusive")).not.toBeInTheDocument();
+    expect(screen.queryByText("Content-specific")).not.toBeInTheDocument();
   });
 
   it("shows Drop-disabled badge when isDisabled is true", () => {
@@ -146,7 +146,7 @@ describe("HeaderSubtitle", () => {
       />,
     );
     expect(screen.getByText("Very Rare")).toBeInTheDocument();
-    expect(screen.getByText("Boss-exclusive")).toBeInTheDocument();
+    expect(screen.getByText("Content-specific")).toBeInTheDocument();
     expect(screen.getByText("Drop-disabled")).toBeInTheDocument();
     expect(screen.getByText("Not in league pool")).toBeInTheDocument();
   });

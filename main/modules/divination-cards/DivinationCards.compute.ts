@@ -10,8 +10,10 @@ import type { RaritySource } from "~/types/data-stores";
 
 import type {
   DivinationCardDTO,
+  DivinationCardsBulkOptionsDTO,
   DivinationCardsPageDTO,
   DivinationCardsPageOptionsDTO,
+  DivinationCardsQueryContextDTO,
 } from "./DivinationCards.dto";
 
 export function parseCardsPageOptions(
@@ -58,14 +60,34 @@ export function parseCardsPageOptions(
   };
 }
 
-export function prepareCardsPage(
+export function parseCardsBulkOptions(
+  value: unknown,
+  channel: string,
+): DivinationCardsBulkOptionsDTO {
+  const options = parseCardsPageOptions(value, channel);
+  const context = (value as Record<string, unknown>).context;
+  if (!context || typeof context !== "object" || Array.isArray(context))
+    throw new IpcValidationError(channel, "Expected card query context");
+  const { league, raritySource, filterId } = context as Record<string, unknown>;
+  if (league !== null) assertBoundedString(league, "league", channel, 256);
+  if (filterId !== null)
+    assertBoundedString(filterId, "filterId", channel, 256);
+  assertEnum(raritySource, "raritySource", channel, [
+    "poe.ninja",
+    "filter",
+    "prohibited-library",
+  ] as const);
+  return { ...options, context: { league, raritySource, filterId } };
+}
+
+export function filterCardsForPage(
   cards: readonly DivinationCardDTO[],
   hiddenNames: ReadonlySet<string>,
   raritySource: RaritySource,
   options: DivinationCardsPageOptionsDTO,
-): DivinationCardsPageDTO {
+): DivinationCardDTO[] {
   const query = options.searchQuery.toLowerCase();
-  const filtered = cards.filter(
+  return cards.filter(
     (card) =>
       card.inPool &&
       (!options.hiddenOnly || hiddenNames.has(card.name)) &&
@@ -75,6 +97,25 @@ export function prepareCardsPage(
       (!query || card.name.toLowerCase().includes(query)) &&
       (options.rarityFilter === "all" ||
         getEffectiveRarity(card, raritySource) === options.rarityFilter),
+  );
+}
+
+export function prepareCardsPage(
+  cards: readonly DivinationCardDTO[],
+  hiddenNames: ReadonlySet<string>,
+  raritySource: RaritySource,
+  options: DivinationCardsPageOptionsDTO,
+  context: DivinationCardsQueryContextDTO = {
+    league: null,
+    filterId: null,
+    raritySource,
+  },
+): DivinationCardsPageDTO {
+  const filtered = filterCardsForPage(
+    cards,
+    hiddenNames,
+    raritySource,
+    options,
   );
   const direction = options.sortDirection === "asc" ? 1 : -1;
   filtered.sort((a, b) => {
@@ -96,12 +137,14 @@ export function prepareCardsPage(
   const currentPage = Math.min(options.currentPage, Math.max(1, totalPages));
   const start = (currentPage - 1) * options.pageSize;
   return {
+    context,
     cards: filtered.slice(start, start + options.pageSize).map((card) => ({
       ...card,
       hideIndefinitely: hiddenNames.has(card.name),
     })),
     totalCards: cards.length,
     filteredCount: filtered.length,
+    hiddenCount: filtered.filter((card) => hiddenNames.has(card.name)).length,
     currentPage,
     totalPages,
   };

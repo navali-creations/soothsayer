@@ -319,11 +319,19 @@ export const useBoundStore = create<BoundStore>()(
                 cards: [],
                 totalCards: 0,
                 filteredCount: 0,
+                hiddenCount: 0,
+                context: {
+                  league: null,
+                  raritySource: "poe.ninja",
+                  filterId: null,
+                },
                 currentPage: 1,
                 totalPages: 0,
               };
               cards.isLoading = false;
               cards.error = null;
+              cards.viewModeError = null;
+              cards.hiddenCardError = null;
 
               // Reset poeNinja
               poeNinja.currentSnapshot = null;

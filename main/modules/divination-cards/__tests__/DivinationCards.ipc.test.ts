@@ -19,6 +19,8 @@ const {
   mockSettingsGet,
   mockSettingsSet,
   mockGetKysely,
+  mockRepositoryGetViewMode,
+  mockRepositorySetViewMode,
   mockRepositoryGetAllByGame,
   mockRepositoryGetById,
   mockRepositoryGetByName,
@@ -44,6 +46,8 @@ const {
   mockSettingsGet: vi.fn(),
   mockSettingsSet: vi.fn(),
   mockGetKysely: vi.fn(),
+  mockRepositoryGetViewMode: vi.fn(),
+  mockRepositorySetViewMode: vi.fn(),
   mockRepositoryGetAllByGame: vi.fn(),
   mockRepositoryGetById: vi.fn(),
   mockRepositoryGetByName: vi.fn(),
@@ -133,6 +137,8 @@ vi.mock("~/main/modules/settings-store", () =>
 vi.mock("../DivinationCards.repository", () => ({
   DivinationCardsRepository: class MockDivinationCardsRepository {
     getHiddenCardNames = vi.fn().mockResolvedValue(new Set(["The Doctor"]));
+    getViewMode = mockRepositoryGetViewMode;
+    setViewMode = mockRepositorySetViewMode;
     getAllByGame = mockRepositoryGetAllByGame;
     getById = mockRepositoryGetById;
     getByName = mockRepositoryGetByName;
@@ -210,6 +216,8 @@ describe("DivinationCardsService — IPC handlers and initialization", () => {
   beforeEach(() => {
     vi.clearAllMocks();
 
+    mockRepositoryGetViewMode.mockResolvedValue("grid");
+    mockRepositorySetViewMode.mockResolvedValue(undefined);
     // Reset singleton
     resetSingleton(DivinationCardsService);
 
@@ -300,6 +308,85 @@ describe("DivinationCardsService — IPC handlers and initialization", () => {
   // ─── Singleton ────────────────────────────────────────────────────────
 
   describe("prepared-page IPC", () => {
+    it("selects every matching common card across pages for bulk edits", async () => {
+      const common = Array.from({ length: 25 }, (_, i) => ({
+        ...SAMPLE_CARD_DTO,
+        name: `Common ${i}`,
+        rarity: 4,
+      }));
+      mockRepositoryGetAllByGame.mockResolvedValueOnce([
+        ...common,
+        { ...SAMPLE_CARD_DTO, rarity: 1 },
+        { ...SAMPLE_CARD_DTO, name: "Unavailable", rarity: 4, inPool: false },
+      ]);
+      const selected = await service.getFilteredCardNames("poe1", {
+        context: { league: null, raritySource: "poe.ninja", filterId: null },
+        ...options,
+        rarityFilter: 4,
+        currentPage: 2,
+        pageSize: 1,
+      });
+      expect(selected).toEqual(common.map((card) => card.name));
+    });
+    it("reads and saves the selected Cards view for the trusted window", async () => {
+      registerTrustedWebContents({ id: 1 } as WebContents);
+      const event = { sender: { id: 1 } };
+      const get = getIpcHandler(
+        mockIpcHandle,
+        "divination-cards:get-view-mode",
+      );
+      const set = getIpcHandler(
+        mockIpcHandle,
+        "divination-cards:set-view-mode",
+      );
+      expect(await get(event)).toEqual({ success: true, viewMode: "grid" });
+      expect(await set(event, "table")).toEqual({
+        success: true,
+        viewMode: "table",
+      });
+      expect(mockRepositorySetViewMode).toHaveBeenCalledWith("table");
+    });
+    it("rejects unsafe view preferences and untrusted callers before persistence", async () => {
+      registerTrustedWebContents({ id: 1 } as WebContents);
+      const set = getIpcHandler(
+        mockIpcHandle,
+        "divination-cards:set-view-mode",
+      );
+      const get = getIpcHandler(
+        mockIpcHandle,
+        "divination-cards:get-view-mode",
+      );
+      expect(await set({ sender: { id: 2 } }, "table")).toMatchObject({
+        success: false,
+      });
+      expect(await get({ sender: { id: 2 } })).toMatchObject({
+        success: false,
+      });
+      for (const value of ["invalid", null, {}, 2])
+        expect(await set({ sender: { id: 1 } }, value)).toMatchObject({
+          success: false,
+        });
+      expect(mockRepositorySetViewMode).not.toHaveBeenCalled();
+      expect(mockRepositoryGetViewMode).not.toHaveBeenCalled();
+    });
+    it.each(["get", "set"])(
+      "sanitizes %s view preference failures",
+      async (action) => {
+        registerTrustedWebContents({ id: 1 } as WebContents);
+        (action === "get"
+          ? mockRepositoryGetViewMode
+          : mockRepositorySetViewMode
+        ).mockRejectedValueOnce(new Error("private details"));
+        const handler = getIpcHandler(
+          mockIpcHandle,
+          `divination-cards:${action}-view-mode`,
+        );
+        expect(await handler({ sender: { id: 1 } }, "grid")).toEqual({
+          success: false,
+          error: "Unable to save or load the Cards view preference",
+        });
+      },
+    );
     const options = {
       searchQuery: "",
       rarityFilter: "all",

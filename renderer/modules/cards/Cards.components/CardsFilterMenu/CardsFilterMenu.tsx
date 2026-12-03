@@ -4,7 +4,7 @@ import { FiDownload, FiMoreHorizontal, FiUpload } from "react-icons/fi";
 import { HIDDEN_CARD_IMPORT_BLOCKED } from "~/main/modules/current-session/CurrentSession.dto";
 import Dropdown from "~/renderer/components/Dropdown/Dropdown";
 import Tooltip from "~/renderer/components/Tooltip/Tooltip";
-import { useCardsSelector } from "~/renderer/store";
+import { useCardsSelector, useCurrentSessionSelector } from "~/renderer/store";
 
 export const CardsFilterMenu = () => {
   const id = useId();
@@ -17,6 +17,12 @@ export const CardsFilterMenu = () => {
     (cards) => cards.transferFilterConfig,
   );
   const canImport = useCardsSelector((cards) => cards.getCanImportConfig());
+  const blockedReason = useCurrentSessionSelector((session) =>
+    session.getHiddenCardEditBlockedReason(),
+  );
+  const remoteTransfer = useCurrentSessionSelector(
+    (session) => session.isTransferringCardConfig,
+  );
 
   const handleExport = () => void transferConfig("export");
   const handleImport = () => void transferConfig("import");
@@ -38,7 +44,7 @@ export const CardsFilterMenu = () => {
       closeOnSelect
       width="w-64"
       padding="p-0"
-      contentClassName="shadow-xl shadow-black/50"
+      contentClassName="shadow-xl shadow-black/50 [&_[popover]:not(:popover-open)]:hidden"
     >
       <ul className="menu w-full p-2">
         <li>
@@ -48,7 +54,7 @@ export const CardsFilterMenu = () => {
             aria-describedby={exportDescriptionId}
             className="w-full justify-between gap-3 py-2"
             onClick={handleExport}
-            disabled={isTransferring}
+            disabled={isTransferring || remoteTransfer}
           >
             <FiUpload className="shrink-0" size={14} aria-hidden="true" />
             <span className="flex min-w-0 flex-col items-end text-right leading-tight">
@@ -64,19 +70,22 @@ export const CardsFilterMenu = () => {
         </li>
         <Tooltip
           as="li"
-          content={HIDDEN_CARD_IMPORT_BLOCKED}
+          className="block! w-full min-w-0"
+          content={blockedReason ?? HIDDEN_CARD_IMPORT_BLOCKED}
           disableTooltip={canImport}
         >
           <button
             type="button"
             aria-label="Import config"
             aria-description={
-              canImport ? undefined : HIDDEN_CARD_IMPORT_BLOCKED
+              canImport
+                ? undefined
+                : (blockedReason ?? HIDDEN_CARD_IMPORT_BLOCKED)
             }
             aria-describedby={importDescriptionId}
             className="w-full justify-between gap-3 py-2"
             onClick={handleImport}
-            disabled={isTransferring || !canImport}
+            disabled={isTransferring || remoteTransfer || !canImport}
           >
             <FiDownload className="shrink-0" size={14} aria-hidden="true" />
             <span className="flex min-w-0 flex-col items-end text-right leading-tight">

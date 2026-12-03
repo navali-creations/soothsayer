@@ -6,6 +6,8 @@ import { BrowserWindow, ipcMain, powerMonitor } from "electron";
 import { AppPerformanceService } from "~/main/modules/app-performance";
 import { CommunityUploadService } from "~/main/modules/community-upload";
 import { DatabaseService } from "~/main/modules/database";
+import type { DivinationCardsBulkOptionsDTO } from "~/main/modules/divination-cards/DivinationCards.dto";
+import { DivinationCardsService } from "~/main/modules/divination-cards/DivinationCards.service";
 import { PerformanceLoggerService } from "~/main/modules/performance-logger";
 import { RarityInsightsService } from "~/main/modules/rarity-insights/RarityInsights.service";
 import {
@@ -47,8 +49,15 @@ import type {
   CardDropContextDTO,
   CardEventContextUpdate,
   CardFilterImportSummaryDTO,
+  CardHiddenBulkUpdateResultDTO,
+  CardHiddenUpdateResultDTO,
+  CardRuleEditStateDTO,
   HistoricalCardEventCandidate,
   SessionCardEventDTO,
+} from "./CurrentSession.dto";
+import {
+  HIDDEN_CARD_EDIT_BLOCKED,
+  HIDDEN_CARD_TRANSFER_BLOCKED,
 } from "./CurrentSession.dto";
 import { CurrentSessionMapper } from "./CurrentSession.mapper";
 import { CurrentSessionRepository } from "./CurrentSession.repository";
@@ -105,6 +114,7 @@ class CurrentSessionService {
   private static _instance: CurrentSessionService;
 
   private repository: CurrentSessionRepository;
+  private readonly cardFilterService: CurrentSessionCardFilterService;
   private rawDb: BetterSqlite3.Database;
 
   private snapshotService: SnapshotService;
@@ -213,9 +223,14 @@ class CurrentSessionService {
     this.loadGlobalProcessedIds("poe1");
     this.loadGlobalProcessedIds("poe2");
     this.setupHandlers();
-    new CurrentSessionCardFilterService({
+    this.cardFilterService = new CurrentSessionCardFilterService({
+      setFilteredCardsHidden: (game, options, hidden) =>
+        this.setFilteredCardsHidden(game, options, hidden),
+      setCardHidden: (game, cardName, hidden) =>
+        this.setCatalogueCardHidden(game, cardName, hidden),
       isSessionActive: (game) =>
         this.isSessionActive(game) || this.stopSessionPromises.has(game),
+      onTransferStateChanged: () => this.emitCardRuleEditStateChanged(),
       getExportDirectory: () =>
         this.settingsStore.get(SettingsKey.CsvExportPath),
       getCards: (game) => [...this.getIndefinitelyHiddenCards(game)],
@@ -328,6 +343,17 @@ class CurrentSessionService {
   // ============================================================================
 
   private setupHandlers(): void {
+    ipcMain.handle(CurrentSessionChannel.GetCardRuleEditState, (event) => {
+      try {
+        assertTrustedSender(event, CurrentSessionChannel.GetCardRuleEditState);
+        return this.getCardRuleEditState();
+      } catch (error) {
+        return handleValidationError(
+          error,
+          CurrentSessionChannel.GetCardRuleEditState,
+        );
+      }
+    });
     ipcMain.handle(
       CurrentSessionChannel.GetStackedDeckPriceOverride,
       (_event, game: GameType) => {
@@ -525,7 +551,7 @@ class CurrentSessionService {
         game: GameType,
         cardName: string,
         hidden: boolean,
-        sessionId: string = "current",
+        sessionId: string,
       ) => {
         const channel = CurrentSessionChannel.SetCardHiddenIndefinitely;
         try {
@@ -588,7 +614,11 @@ class CurrentSessionService {
             cardName,
             hidePrice,
           );
-          return { success: true };
+          return {
+            success: true,
+            hideIndefinitely:
+              this.getIndefinitelyHiddenCards(game).has(cardName),
+          };
         } catch (error) {
           if (error instanceof IpcValidationError) {
             console.warn(`[Security] ${error.message}`);
@@ -871,11 +901,13 @@ class CurrentSessionService {
     ).finally(() => {
       if (this.stopSessionPromises.get(game) === stopJob) {
         this.stopSessionPromises.delete(game);
+        this.emitCardRuleEditStateChanged();
       }
     });
 
     stopJob.promise = stopPromise;
     this.stopSessionPromises.set(game, stopJob);
+    this.emitCardRuleEditStateChanged();
     return this.waitForStopSessionJob(stopJob, resolvedOptions);
   }
 
@@ -1599,34 +1631,34 @@ class CurrentSessionService {
     game: GameType,
     cardName: string,
     hidden: boolean,
-    sessionId: string = "current",
+    sessionId: string,
   ): Promise<void> {
     if (this.stopSessionPromises.has(game)) {
       throw new Error("The session is stopping");
     }
     return this.runSessionMutation(game, async () => {
-      const activeSession =
-        game === "poe1" ? this.poe1ActiveSession : this.poe2ActiveSession;
-      const actualSessionId =
-        sessionId === "current" ? activeSession?.sessionId : sessionId;
-      if (!actualSessionId) throw new Error("No active session");
-      if (sessionId !== "current") {
-        const session = await this.repository.getSessionById(actualSessionId);
-        if (!session || session.game !== game)
-          throw new Error("Invalid session");
-      }
+      const blocked = this.getHiddenCardEditBlockedReason();
+      if (blocked) throw new Error(blocked);
+      const session = await this.repository.getSessionById(sessionId);
+      if (!session || session.game !== game) throw new Error("Invalid session");
       const card = this.repository
-        .getSessionPricingCards(this.rawDb, actualSessionId)
+        .getSessionPricingCards(this.rawDb, sessionId)
         .find((entry) => entry.cardName === cardName);
       if (card?.hidePrice !== 1) {
         throw new Error("Only hidden cards can be hidden indefinitely");
       }
+      const blockedBeforeWrite = this.getHiddenCardEditBlockedReason();
+      if (blockedBeforeWrite) throw new Error(blockedBeforeWrite);
       const cards = this.getIndefinitelyHiddenCards(game);
-      await this.repository.setCardHiddenIndefinitely(game, cardName, hidden);
+      this.repository.setCardsHiddenIndefinitely(
+        this.rawDb,
+        game,
+        [cardName],
+        hidden,
+      );
       if (hidden) cards.add(cardName);
       else cards.delete(cardName);
       this.automaticallyHiddenCards[game].delete(cardName);
-      if (activeSession) await this.emitSessionDataUpdate(game);
     });
   }
 
@@ -1635,7 +1667,7 @@ class CurrentSessionService {
     cardNames: string[],
   ): Promise<CardFilterImportSummaryDTO> {
     return this.runSessionMutation(game, async () => {
-      if (this.isSessionActive(game) || this.stopSessionPromises.has(game)) {
+      if (this.hasActiveSessions()) {
         throw new CardFilterImportBlockedError();
       }
       const result = this.repository.importIndefinitelyHiddenCards(
@@ -1646,6 +1678,98 @@ class CurrentSessionService {
       this.indefinitelyHiddenCards.delete(game);
       return result;
     });
+  }
+
+  public async setCatalogueCardHidden(
+    game: GameType,
+    cardName: string,
+    hidden: boolean,
+  ): Promise<CardHiddenUpdateResultDTO> {
+    return this.runSessionMutation(
+      game,
+      async (): Promise<CardHiddenUpdateResultDTO> => {
+        const blocked = this.getHiddenCardEditBlockedReason();
+        if (blocked) return { success: false, error: blocked };
+        if (!this.repository.cardExists(this.rawDb, game, cardName))
+          return { success: false, error: "Unknown card for this game" };
+        this.repository.setCardsHiddenIndefinitely(
+          this.rawDb,
+          game,
+          [cardName],
+          hidden,
+        );
+        this.indefinitelyHiddenCards.delete(game);
+        return { success: true };
+      },
+    );
+  }
+
+  public async setFilteredCardsHidden(
+    game: GameType,
+    options: DivinationCardsBulkOptionsDTO,
+    hidden: boolean,
+  ): Promise<CardHiddenBulkUpdateResultDTO> {
+    return this.runSessionMutation(
+      game,
+      async (): Promise<CardHiddenBulkUpdateResultDTO> => {
+        const blocked = this.getHiddenCardEditBlockedReason();
+        if (blocked) return { success: false, error: blocked };
+        const cardNames =
+          await DivinationCardsService.getInstance().getFilteredCardNames(
+            game,
+            options,
+          );
+        const blockedBeforeWrite = this.getHiddenCardEditBlockedReason();
+        if (blockedBeforeWrite)
+          return { success: false, error: blockedBeforeWrite };
+        const count = this.repository.setCardsHiddenIndefinitely(
+          this.rawDb,
+          game,
+          cardNames,
+          hidden,
+        );
+        this.indefinitelyHiddenCards.delete(game);
+        return { success: true, count };
+      },
+    );
+  }
+
+  private hasActiveSessions(): boolean {
+    return (
+      this.isSessionActive("poe1") ||
+      this.isSessionActive("poe2") ||
+      this.stopSessionPromises.size > 0
+    );
+  }
+
+  private getCardRuleEditState(): CardRuleEditStateDTO {
+    return {
+      isTransferring: this.cardFilterService.getIsTransferring(),
+      isStopping: this.stopSessionPromises.size > 0,
+    };
+  }
+
+  private emitCardRuleEditStateChanged(): void {
+    const state = this.getCardRuleEditState();
+    for (const window of BrowserWindow.getAllWindows()) {
+      try {
+        window.webContents.send(
+          CurrentSessionChannel.CardRuleEditStateChanged,
+          state,
+        );
+      } catch {
+        console.warn(
+          "[CurrentSession] Unable to update hidden-card edit state",
+        );
+      }
+    }
+  }
+
+  private getHiddenCardEditBlockedReason(): string | null {
+    if (this.hasActiveSessions()) return HIDDEN_CARD_EDIT_BLOCKED;
+    if (this.cardFilterService.getIsTransferring())
+      return HIDDEN_CARD_TRANSFER_BLOCKED;
+    return null;
   }
 
   public getStackedDeckPriceOverride(game: GameType): number | null {
@@ -1830,7 +1954,9 @@ class CurrentSessionService {
 
     // Showing a card also clears its future-session rule.
     const clearPreference =
-      !hidePrice && this.getIndefinitelyHiddenCards(game).has(cardName);
+      !hidePrice &&
+      this.getIndefinitelyHiddenCards(game).has(cardName) &&
+      !this.getHiddenCardEditBlockedReason();
     if (clearPreference) {
       this.repository.updateCardPriceVisibility(
         this.rawDb,

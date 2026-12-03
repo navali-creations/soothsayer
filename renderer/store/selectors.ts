@@ -56,6 +56,12 @@ export const useSetup = () => useSlice("setup");
 
 /** Select the `currentSession` slice. */
 export const useCurrentSession = () => useSlice("currentSession");
+export const useCurrentSessionSelector = <T>(
+  selector: (session: BoundStore["currentSession"]) => T,
+) => useBoundStore((state) => selector(state.currentSession));
+export const useRarityInsightsSelector = <T>(
+  selector: (rarity: BoundStore["rarityInsights"]) => T,
+) => useBoundStore((state) => selector(state.rarityInsights));
 
 /** Select the `sessions` slice. */
 export const useSessions = () => useSlice("sessions");
@@ -94,9 +100,6 @@ export const useOverlay = () => useSlice("overlay");
 
 /** Select the `changelog` slice. */
 export const useChangelog = () => useSlice("changelog");
-
-/** Select the `cards` slice. */
-export const useCards = () => useSlice("cards");
 
 export const useCardsSelector = <T>(
   selector: (cards: BoundStore["cards"]) => T,

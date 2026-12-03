@@ -57,6 +57,10 @@ export function createStoreMock() {
     useAppPerformanceShallow: (selector: any) =>
       selector(useBoundStore().appPerformance),
     useCurrentSession: () => useBoundStore().currentSession,
+    useCurrentSessionSelector: (selector: any) =>
+      selector(useBoundStore().currentSession),
+    useRarityInsightsSelector: (selector: any) =>
+      selector(useBoundStore().rarityInsights),
     useSettings: () => useBoundStore().settings,
     useSettingsSelector: (selector: any) => selector(useBoundStore().settings),
     useSettingsShallow: (selector: any) => selector(useBoundStore().settings),
@@ -69,7 +73,6 @@ export function createStoreMock() {
     useGameInfo: () => useBoundStore().gameInfo,
     useLeagues: () => useBoundStore().leagues,
     useCardDetails: () => useBoundStore().cardDetails,
-    useCards: () => useBoundStore().cards,
     useCardsSelector: (selector: any) => selector(useBoundStore().cards),
     useSessions: () => useBoundStore().sessions,
     useChangelog: () => useBoundStore().changelog,

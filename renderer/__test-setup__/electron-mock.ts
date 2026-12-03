@@ -162,6 +162,14 @@ export function createElectronMock() {
 
     // ── Current Session ────────────────────────────────────────────────
     session: {
+      getCardRuleEditState: vi
+        .fn()
+        .mockResolvedValue({ isTransferring: false, isStopping: false }),
+      onCardRuleEditStateChanged: mockListener(),
+      setCatalogueCardHidden: vi.fn().mockResolvedValue({ success: true }),
+      setFilteredCardsHidden: vi
+        .fn()
+        .mockResolvedValue({ success: true, count: 0 }),
       start: vi.fn().mockResolvedValue({ success: true }),
       stop: vi.fn().mockResolvedValue({ success: true }),
       isActive: vi.fn().mockResolvedValue(false),
@@ -313,10 +321,14 @@ export function createElectronMock() {
 
     // ── Divination Cards ───────────────────────────────────────────────
     divinationCards: {
+      getViewMode: vi.fn().mockResolvedValue("grid"),
+      setViewMode: vi.fn().mockResolvedValue(undefined),
       getPage: vi.fn().mockResolvedValue({
         cards: [],
         totalCards: 0,
         filteredCount: 0,
+        hiddenCount: 0,
+        context: { league: null, raritySource: "poe.ninja", filterId: null },
         currentPage: 1,
         totalPages: 0,
       }),

@@ -8,6 +8,27 @@ vi.mock("electron", () => ({ ipcRenderer: { invoke } }));
 beforeEach(() => invoke.mockReset());
 
 describe("divination card preload responses", () => {
+  it("unwraps a saved view and forwards a new preference", async () => {
+    invoke.mockResolvedValueOnce({ success: true, viewMode: "table" });
+    expect(await DivinationCardsApi.getViewMode()).toBe("table");
+    invoke.mockResolvedValueOnce({ success: true, viewMode: "grid" });
+    await DivinationCardsApi.setViewMode("grid");
+    expect(invoke).toHaveBeenLastCalledWith(
+      "divination-cards:set-view-mode",
+      "grid",
+    );
+  });
+  it.each(["get", "set"])("rejects a failed preference %s", async (action) => {
+    invoke.mockResolvedValue({
+      success: false,
+      error: "Unable to save preference",
+    });
+    await expect(
+      action === "get"
+        ? DivinationCardsApi.getViewMode()
+        : DivinationCardsApi.setViewMode("grid"),
+    ).rejects.toThrow("Unable to save preference");
+  });
   it("rejects resolved metadata errors instead of passing them to renderer state", async () => {
     invoke.mockResolvedValue({ success: false, error: "Unable to read cards" });
     await expect(DivinationCardsApi.getAll("poe1", false)).rejects.toThrow(

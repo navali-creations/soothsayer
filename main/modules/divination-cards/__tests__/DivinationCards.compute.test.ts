@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import {
+  parseCardsBulkOptions,
   parseCardsPageOptions,
   prepareCardsPage,
 } from "../DivinationCards.compute";
@@ -68,6 +69,7 @@ describe("prepared Cards pages", () => {
     const page = prepareCardsPage(catalogue, hidden, "poe.ninja", options);
     expect(page.totalCards).toBe(5);
     expect(page.filteredCount).toBe(4);
+    expect(page.hiddenCount).toBe(2);
     expect(
       page.cards.find((entry) => entry.name === "Boss")?.hideIndefinitely,
     ).toBe(true);
@@ -139,6 +141,7 @@ describe("prepared Cards pages", () => {
     });
     expect(result.currentPage).toBe(2);
     expect(result.totalPages).toBe(2);
+    expect(result.hiddenCount).toBe(2);
     expect(result.cards.map((entry) => entry.name)).toEqual([
       "Disabled",
       "Regular",
@@ -160,6 +163,31 @@ describe("prepared Cards pages", () => {
 });
 
 describe("card-page request validation", () => {
+  it("keeps a validated bulk query context", () => {
+    const context = {
+      league: "Settlers",
+      raritySource: "filter",
+      filterId: "selected-filter",
+    };
+    expect(parseCardsBulkOptions({ ...options, context }, "test")).toEqual({
+      ...options,
+      context,
+    });
+  });
+  it.each([
+    undefined,
+    null,
+    [],
+    "invalid",
+    {},
+    { league: 42, filterId: null, raritySource: "filter" },
+    { league: null, filterId: [], raritySource: "filter" },
+    { league: null, filterId: null, raritySource: "invalid" },
+  ])("rejects unsafe bulk context: %j", (context) => {
+    expect(() =>
+      parseCardsBulkOptions({ ...options, context }, "test"),
+    ).toThrow();
+  });
   it("accepts valid options", () =>
     expect(parseCardsPageOptions(options, "test")).toEqual(options));
   it.each([

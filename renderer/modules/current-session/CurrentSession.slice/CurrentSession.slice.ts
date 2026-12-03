@@ -1,5 +1,9 @@
 import type { StateCreator } from "zustand";
 
+import {
+  HIDDEN_CARD_EDIT_BLOCKED,
+  HIDDEN_CARD_TRANSFER_BLOCKED,
+} from "~/main/modules/current-session/CurrentSession.dto";
 import type { BoundStore } from "~/renderer/store/store.types";
 import {
   type DetailedDivinationCardStats,
@@ -21,6 +25,9 @@ export interface SessionSlice {
     poe1SessionInfo: { league: string; startedAt: string } | null;
     poe2SessionInfo: { league: string; startedAt: string } | null;
     isLoading: boolean;
+    isTransferringCardConfig: boolean;
+    areSessionsStopping: boolean;
+    pendingSessionStops: Record<GameType, boolean>;
     isSavingCardVisibility: Record<GameType, boolean>;
     cardVisibilityErrors: Record<GameType, string | null>;
     cardPriceThresholds: { poe1: number; poe2: number };
@@ -34,7 +41,6 @@ export interface SessionSlice {
     startSession: () => Promise<void>;
     stopSession: () => Promise<void>;
     toggleCardPriceVisibility: (cardName: string) => Promise<void>;
-    toggleCardHiddenIndefinitely: (cardName: string) => Promise<void>;
     setCardPriceThreshold: (chaosValue: number) => Promise<void>;
     setStackedDeckPriceOverride: (chaosValue: number | null) => Promise<void>;
 
@@ -42,6 +48,7 @@ export interface SessionSlice {
     getSession: () => DetailedDivinationCardStats | null;
     getSessionInfo: () => { league: string; startedAt: string } | null;
     getIsCurrentSessionActive: () => boolean;
+    getHiddenCardEditBlockedReason: () => string | null;
     getChaosToDivineRatio: () => number;
     getIsSavingCardVisibility: () => boolean;
     getCardVisibilityError: () => string | null;
@@ -54,6 +61,7 @@ export const createSessionSlice: StateCreator<
   [],
   SessionSlice
 > = (set, get) => {
+  let cardRuleStateVersion = 0;
   const visibilitySaveVersions: Record<GameType, number> = { poe1: 0, poe2: 0 };
   const saveCardVisibility = async (
     game: GameType,
@@ -128,6 +136,9 @@ export const createSessionSlice: StateCreator<
       poe1SessionInfo: null,
       poe2SessionInfo: null,
       isLoading: false,
+      isTransferringCardConfig: false,
+      areSessionsStopping: false,
+      pendingSessionStops: { poe1: false, poe2: false },
       isSavingCardVisibility: { poe1: false, poe2: false },
       cardVisibilityErrors: { poe1: null, poe2: null },
       cardPriceThresholds: { poe1: 0, poe2: 0 },
@@ -146,6 +157,7 @@ export const createSessionSlice: StateCreator<
 
       // Hydrate: Load current session snapshot (for overlay/new windows)
       hydrate: async () => {
+        const stateVersion = cardRuleStateVersion;
         set(({ currentSession }) => {
           currentSession.isLoading = true;
         });
@@ -161,6 +173,7 @@ export const createSessionSlice: StateCreator<
             poe2Threshold,
             poe1DeckPrice,
             poe2DeckPrice,
+            cardRuleEditState,
           ] = await Promise.all([
             window.electron.session.getCurrent("poe1"),
             window.electron.session.getCurrent("poe2"),
@@ -170,9 +183,15 @@ export const createSessionSlice: StateCreator<
             window.electron.session.getCardPriceThreshold("poe2"),
             window.electron.session.getStackedDeckPriceOverride("poe1"),
             window.electron.session.getStackedDeckPriceOverride("poe2"),
+            window.electron.session.getCardRuleEditState(),
           ]);
 
           set(({ currentSession, poeNinja }) => {
+            if (stateVersion === cardRuleStateVersion) {
+              currentSession.isTransferringCardConfig =
+                cardRuleEditState.isTransferring;
+              currentSession.areSessionsStopping = cardRuleEditState.isStopping;
+            }
             currentSession.cardPriceThresholds = {
               poe1: poe1Threshold,
               poe2: poe2Threshold,
@@ -234,6 +253,14 @@ export const createSessionSlice: StateCreator<
 
       // Start listening to real-time updates
       startListening: () => {
+        const unsubscribeCardRuleState =
+          window.electron.session.onCardRuleEditStateChanged((state) => {
+            cardRuleStateVersion++;
+            set(({ currentSession }) => {
+              currentSession.isTransferringCardConfig = state.isTransferring;
+              currentSession.areSessionsStopping = state.isStopping;
+            });
+          });
         // Listen for session state changes (start/stop)
         const unsubscribeStateChange = window.electron.session.onStateChanged(
           (payload) => {
@@ -437,6 +464,7 @@ export const createSessionSlice: StateCreator<
 
         // Return cleanup function
         return () => {
+          unsubscribeCardRuleState();
           unsubscribeStateChange();
           unsubscribeDataUpdate();
           unsubscribeTimelineDelta?.();
@@ -540,8 +568,10 @@ export const createSessionSlice: StateCreator<
           settings: { getSelectedGame },
         } = get();
         const activeGameView = getSelectedGame();
+        if (get().currentSession.pendingSessionStops[activeGameView]) return;
         set(({ currentSession }) => {
           currentSession.isLoading = true;
+          currentSession.pendingSessionStops[activeGameView] = true;
         });
 
         try {
@@ -556,6 +586,7 @@ export const createSessionSlice: StateCreator<
         } finally {
           set(({ currentSession }) => {
             currentSession.isLoading = false;
+            currentSession.pendingSessionStops[activeGameView] = false;
           });
         }
       },
@@ -580,6 +611,26 @@ export const createSessionSlice: StateCreator<
 
       getIsCurrentSessionActive: () => {
         return get().currentSession.getSessionInfo() !== null;
+      },
+
+      getHiddenCardEditBlockedReason: () => {
+        const { currentSession, cards } = get();
+        if (
+          currentSession.isLoading ||
+          currentSession.areSessionsStopping ||
+          currentSession.pendingSessionStops.poe1 ||
+          currentSession.pendingSessionStops.poe2 ||
+          currentSession.poe1SessionInfo ||
+          currentSession.poe2SessionInfo
+        )
+          return HIDDEN_CARD_EDIT_BLOCKED;
+        if (
+          currentSession.isTransferringCardConfig ||
+          cards.isTransferringConfig
+        )
+          return HIDDEN_CARD_TRANSFER_BLOCKED;
+        if (cards.isSavingFilteredHidden) return "Updating card visibility...";
+        return null;
       },
 
       getChaosToDivineRatio: () => {
@@ -649,21 +700,6 @@ export const createSessionSlice: StateCreator<
         );
 
         // State update will come via listener, no need to manually update
-      },
-
-      toggleCardHiddenIndefinitely: async (cardName) => {
-        const game = get().settings.getSelectedGame();
-        const card = get()
-          .currentSession.getSession()
-          ?.cards.find((entry) => entry.name === cardName);
-        if (!card?.price?.hidePrice) return;
-        await saveCardVisibility(game, () =>
-          window.electron.session.setCardHiddenIndefinitely(
-            game,
-            cardName,
-            !card.hideIndefinitely,
-          ),
-        );
       },
     },
   };

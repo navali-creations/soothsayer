@@ -563,7 +563,7 @@ test.describe("Current Session", () => {
       await verifyCardsInTable(page, FIVE_RARITY_CARDS);
     });
 
-    test("should remember hidden cards in future sessions until the indefinite-hide icon is disabled", async ({
+    test("only edits indefinite rules between sessions and remembers them in future sessions", async ({
       page,
     }) => {
       const cardName = "The Doctor";
@@ -634,6 +634,10 @@ test.describe("Current Session", () => {
         await expect(remember.locator("svg")).toHaveClass(
           /text-base-content\/40/,
         );
+        await expect(remember).toBeDisabled();
+        await stopTestSession(page);
+        await navigateTo(page, `/sessions/${sessionId}`);
+        await expect(remember).toBeEnabled();
         await remember.click();
         await expect(
           row.getByRole("button", { name: forgetLabel }),
@@ -643,12 +647,10 @@ test.describe("Current Session", () => {
         ).toHaveClass(/text-orange-400/);
         await page.reload();
         await waitForHydration(page);
-        await navigateTo(page, "/");
         await expect(
           row.getByRole("button", { name: forgetLabel }),
         ).toHaveAttribute("aria-pressed", "true");
 
-        await stopTestSession(page);
         const nextId = await startTestSession(page, { throughUi: true });
         cleanupSessionId = nextId;
         await openCard();
@@ -659,6 +661,9 @@ test.describe("Current Session", () => {
           row.getByRole("button", { name: forgetLabel }),
         ).toHaveAttribute("aria-pressed", "true");
 
+        await expect(
+          row.getByRole("button", { name: forgetLabel }),
+        ).toBeDisabled();
         await stopTestSession(page);
         await navigateTo(page, `/sessions/${nextId}`);
         await expect(columnIcon).toBeVisible();
@@ -689,6 +694,7 @@ test.describe("Current Session", () => {
         await expect(columnIcon).toHaveCount(0);
       } finally {
         try {
+          await stopTestSession(page);
           await callElectronAPI(
             page,
             "session",

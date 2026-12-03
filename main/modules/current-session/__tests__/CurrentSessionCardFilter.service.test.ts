@@ -39,6 +39,8 @@ vi.mock("node:fs/promises", async (importOriginal) => {
 });
 
 const event = { sender: { id: 42 } } as IpcMainInvokeEvent;
+const setFilteredCardsHidden = vi.fn();
+const setCardHidden = vi.fn();
 const getCards = vi.fn();
 const importCards = vi.fn();
 const getExportDirectory = vi.fn();
@@ -79,9 +81,14 @@ beforeEach(async () => {
   openDialog.mockResolvedValue({ canceled: false, filePaths: [configPath] });
   getCards.mockReturnValue(["The Nurse", "The Doctor"]);
   importCards.mockResolvedValue({ count: 1, skipped: 0 });
+  setFilteredCardsHidden.mockResolvedValue({ success: true, count: 25 });
+  setCardHidden.mockResolvedValue({ success: true });
   new CurrentSessionCardFilterService({
+    setCardHidden,
+    setFilteredCardsHidden,
     getCards,
     isSessionActive,
+    onTransferStateChanged: vi.fn(),
     importCards,
     getExportDirectory,
   });
@@ -92,6 +99,137 @@ afterEach(async () => {
 });
 
 describe("hidden-card config IPC", () => {
+  const options = {
+    context: { league: null, raritySource: "poe.ninja", filterId: null },
+    searchQuery: "",
+    rarityFilter: 4,
+    bossOnly: false,
+    disabledOnly: false,
+    hiddenOnly: false,
+    sortField: "name",
+    sortDirection: "asc",
+    currentPage: 2,
+    pageSize: 20,
+  };
+  it("delegates a validated filtered bulk edit and blocks active sessions", async () => {
+    const handler = handlers.get(Channel.SetFilteredCardsHidden)!;
+    expect(await handler(event, "poe1", options, true)).toEqual({
+      success: true,
+      count: 25,
+    });
+    expect(setFilteredCardsHidden).toHaveBeenCalledWith("poe1", options, true);
+    isSessionActive.mockReturnValue(true);
+    expect(await handler(event, "poe1", options, false)).toEqual({
+      success: false,
+      error: "Finish all active sessions before changing hidden cards.",
+    });
+    expect(setFilteredCardsHidden).toHaveBeenCalledOnce();
+  });
+  it("validates bulk filters, target state, game and sender before persistence", async () => {
+    const handler = handlers.get(Channel.SetFilteredCardsHidden)!;
+    for (const [source, game, filters, hidden] of [
+      [{ sender: { id: 99 } }, "poe1", options, true],
+      [event, "invalid", options, true],
+      [event, "poe1", { ...options, rarityFilter: 9 }, true],
+      [event, "poe1", options, "true"],
+    ])
+      expect(await handler(source, game, filters, hidden)).toMatchObject({
+        success: false,
+      });
+    expect(setFilteredCardsHidden).not.toHaveBeenCalled();
+  });
+  it("sanitizes bulk persistence failures", async () => {
+    setFilteredCardsHidden.mockRejectedValueOnce(
+      new Error("private database details"),
+    );
+    expect(
+      await handlers.get(Channel.SetFilteredCardsHidden)!(
+        event,
+        "poe1",
+        options,
+        true,
+      ),
+    ).toEqual({ success: false, error: "Unable to save hidden cards" });
+  });
+  it("rejects catalogue and bulk edits while a config export is open", async () => {
+    const picker = Promise.withResolvers<{ canceled: boolean }>();
+    saveDialog.mockReturnValueOnce(picker.promise);
+    const exporting = invoke(Channel.ExportCardFilterConfig);
+    try {
+      expect(
+        await handlers.get(Channel.SetCatalogueCardHidden)!(
+          event,
+          "poe2",
+          "The Doctor",
+          true,
+        ),
+      ).toMatchObject({
+        success: false,
+        error: expect.stringContaining("config transfer"),
+      });
+      expect(
+        await handlers.get(Channel.SetFilteredCardsHidden)!(
+          event,
+          "poe1",
+          options,
+          true,
+        ),
+      ).toMatchObject({
+        success: false,
+        error: expect.stringContaining("config transfer"),
+      });
+      expect(setCardHidden).not.toHaveBeenCalled();
+      expect(setFilteredCardsHidden).not.toHaveBeenCalled();
+    } finally {
+      picker.resolve({ canceled: true });
+      await exporting;
+    }
+    expect(
+      await handlers.get(Channel.SetCatalogueCardHidden)!(
+        event,
+        "poe2",
+        "The Doctor",
+        true,
+      ),
+    ).toEqual({ success: true });
+  });
+  it("sets and clears a catalogue rule through the trusted handler", async () => {
+    const handler = handlers.get(Channel.SetCatalogueCardHidden)!;
+    for (const hidden of [true, false]) {
+      expect(await handler(event, "poe1", "The Doctor", hidden)).toEqual({
+        success: true,
+      });
+      expect(setCardHidden).toHaveBeenLastCalledWith(
+        "poe1",
+        "The Doctor",
+        hidden,
+      );
+    }
+  });
+  it("rejects unsafe rule edits before calling the session service", async () => {
+    const handler = handlers.get(Channel.SetCatalogueCardHidden)!;
+    for (const [source, game, card, hidden] of [
+      [{ sender: { id: 99 } }, "poe1", "The Doctor", true],
+      [event, "invalid", "The Doctor", true],
+      [event, "poe1", "x".repeat(257), true],
+      [event, "poe1", "The Doctor", "true"],
+    ])
+      expect(await handler(source, game, card, hidden)).toMatchObject({
+        success: false,
+      });
+    expect(setCardHidden).not.toHaveBeenCalled();
+  });
+  it("sanitizes failures when saving a catalogue rule", async () => {
+    setCardHidden.mockRejectedValueOnce(new Error("private database details"));
+    expect(
+      await handlers.get(Channel.SetCatalogueCardHidden)!(
+        event,
+        "poe1",
+        "The Doctor",
+        true,
+      ),
+    ).toEqual({ success: false, error: "Unable to save card visibility" });
+  });
   it.each([Channel.ExportCardFilterConfig, Channel.ImportCardFilterConfig])(
     "validates game and trusted sender for %s",
     async (channel) => {
@@ -114,7 +252,7 @@ describe("hidden-card config IPC", () => {
     isSessionActive.mockReturnValue(true);
     expect(await invoke(Channel.ImportCardFilterConfig)).toMatchObject({
       success: false,
-      error: expect.stringContaining("Finish the current session"),
+      error: expect.stringContaining("Finish all active sessions"),
     });
     expect(openDialog).not.toHaveBeenCalled();
     expect(importCards).not.toHaveBeenCalled();
@@ -126,7 +264,7 @@ describe("hidden-card config IPC", () => {
     importCards.mockRejectedValue(new CardFilterImportBlockedError());
     expect(await importConfig(config())).toMatchObject({
       success: false,
-      error: expect.stringContaining("Finish the current session"),
+      error: expect.stringContaining("Finish all active sessions"),
     });
   });
 

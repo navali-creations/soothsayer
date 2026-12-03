@@ -157,7 +157,7 @@ describe("CardDetailsHeader", () => {
   it("passes fromBoss to subtitle", () => {
     renderHeader({ fromBoss: true });
     const subtitle = screen.getByTestId("header-subtitle");
-    expect(subtitle).toHaveTextContent("Boss-exclusive");
+    expect(subtitle).toHaveTextContent("Content-specific");
   });
 });
 
@@ -189,14 +189,14 @@ describe("HeaderSubtitle", () => {
     }
   });
 
-  it('shows "Boss-exclusive" badge when fromBoss is true', () => {
+  it('shows "Content-specific" badge when fromBoss is true', () => {
     renderWithProviders(<HeaderSubtitle rarity={2} fromBoss={true} />);
-    expect(screen.getByText("Boss-exclusive")).toBeInTheDocument();
+    expect(screen.getByText("Content-specific")).toBeInTheDocument();
   });
 
-  it('does not show "Boss-exclusive" badge when fromBoss is false', () => {
+  it('does not show "Content-specific" badge when fromBoss is false', () => {
     renderWithProviders(<HeaderSubtitle rarity={2} fromBoss={false} />);
-    expect(screen.queryByText("Boss-exclusive")).not.toBeInTheDocument();
+    expect(screen.queryByText("Content-specific")).not.toBeInTheDocument();
   });
 
   it("applies inline style to the rarity badge", () => {

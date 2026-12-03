@@ -1049,8 +1049,18 @@ describe("SessionsRepository", () => {
         { cardName: "The Nurse", count: 1 },
       ]);
       const preferences = new CurrentSessionRepository(testDb.kysely);
-      await preferences.setCardHiddenIndefinitely("poe1", "The Doctor", true);
-      await preferences.setCardHiddenIndefinitely("poe2", "The Nurse", true);
+      preferences.setCardsHiddenIndefinitely(
+        testDb.db,
+        "poe1",
+        ["The Doctor"],
+        true,
+      );
+      preferences.setCardsHiddenIndefinitely(
+        testDb.db,
+        "poe2",
+        ["The Nurse"],
+        true,
+      );
       const cards = await repository.getSessionCards(sessionId);
       expect(
         cards.find((card) => card.cardName === "The Doctor"),

@@ -1,7 +1,8 @@
 import type { StateCreator } from "zustand";
 
-import { HIDDEN_CARD_IMPORT_BLOCKED } from "~/main/modules/current-session/CurrentSession.dto";
 import type {
+  CardsViewMode,
+  DivinationCardPageRowDTO,
   DivinationCardsPageDTO,
   DivinationCardsPageOptionsDTO,
 } from "~/main/modules/divination-cards/DivinationCards.dto";
@@ -9,6 +10,19 @@ import type { BoundStore } from "~/renderer/store/store.types";
 
 export interface CardsSlice {
   cards: DivinationCardsPageOptionsDTO & {
+    viewMode: CardsViewMode;
+    viewModeError: string | null;
+    loadViewMode: () => Promise<void>;
+    setViewMode: (viewMode: CardsViewMode) => Promise<void>;
+    pendingHiddenCards: Record<string, boolean>;
+    hiddenCardError: string | null;
+    isSavingFilteredHidden: boolean;
+    setFilteredHidden: (hidden: boolean) => Promise<void>;
+    getCanEditHiddenCards: () => boolean;
+    setCardHidden: (
+      card: Pick<DivinationCardPageRowDTO, "game" | "name">,
+      hidden: boolean,
+    ) => Promise<void>;
     page: DivinationCardsPageDTO;
     isLoading: boolean;
     error: string | null;
@@ -36,6 +50,7 @@ export const createCardsSlice: StateCreator<
   CardsSlice
 > = (set, get) => {
   let requestVersion = 0;
+  let viewVersion = 0;
   let pending: { key: string; promise: Promise<void> } | null = null;
   const request = () => {
     const settings = get().settings;
@@ -73,10 +88,143 @@ export const createCardsSlice: StateCreator<
   };
   return {
     cards: {
+      viewMode: "grid",
+      viewModeError: null,
+      pendingHiddenCards: {},
+      hiddenCardError: null,
+      isSavingFilteredHidden: false,
+      setFilteredHidden: async (hidden) => {
+        if (
+          get().cards.isSavingFilteredHidden ||
+          Object.keys(get().cards.pendingHiddenCards).length > 0
+        )
+          return;
+        if (!get().cards.getCanEditHiddenCards()) {
+          set(({ cards }) => {
+            cards.hiddenCardError =
+              get().currentSession.getHiddenCardEditBlockedReason();
+          });
+          return;
+        }
+        if (get().cards.isLoading || get().cards.error) return;
+        const { game, options } = request();
+        const context = get().cards.page.context;
+        set(({ cards }) => {
+          cards.isSavingFilteredHidden = true;
+          cards.hiddenCardError = null;
+          cards.filterConfigMessage = null;
+        });
+        try {
+          const result = await window.electron.session.setFilteredCardsHidden(
+            game,
+            { ...options, context },
+            hidden,
+          );
+          if (game !== get().settings.getSelectedGame()) return;
+          if (!result.success) {
+            set(({ cards }) => {
+              cards.hiddenCardError = result.error;
+            });
+            return;
+          }
+          await get().cards.loadCards({ force: true });
+          if (game !== get().settings.getSelectedGame()) return;
+          set(({ cards }) => {
+            cards.filterConfigMessage = `Updated ${result.count} hidden-card settings.`;
+          });
+        } catch {
+          if (game === get().settings.getSelectedGame())
+            set(({ cards }) => {
+              cards.hiddenCardError =
+                "Unable to save hidden cards. Please try again.";
+            });
+        } finally {
+          set(({ cards }) => {
+            cards.isSavingFilteredHidden = false;
+          });
+        }
+      },
+      loadViewMode: async () => {
+        const version = viewVersion;
+        try {
+          const viewMode = await window.electron.divinationCards.getViewMode();
+          if (version !== viewVersion) return;
+          set(({ cards }) => {
+            cards.viewMode = viewMode;
+            cards.viewModeError = null;
+          });
+        } catch {
+          if (version !== viewVersion) return;
+          set(({ cards }) => {
+            cards.viewModeError = "Unable to load your saved view preference.";
+          });
+        }
+      },
+      setViewMode: async (viewMode) => {
+        const version = ++viewVersion;
+        set(({ cards }) => {
+          cards.viewMode = viewMode;
+          cards.viewModeError = null;
+        });
+        try {
+          await window.electron.divinationCards.setViewMode(viewMode);
+        } catch {
+          if (version !== viewVersion) return;
+          set(({ cards }) => {
+            cards.viewModeError =
+              "Unable to remember the selected view. Please try again.";
+          });
+        }
+      },
+      getCanEditHiddenCards: () =>
+        get().currentSession.getHiddenCardEditBlockedReason() === null,
+      setCardHidden: async ({ game, name: cardName }, hidden) => {
+        if (game !== get().settings.getSelectedGame()) return;
+        const key = `${game}:${cardName}`;
+        if (key in get().cards.pendingHiddenCards) return;
+        if (!get().cards.getCanEditHiddenCards()) {
+          set(({ cards }) => {
+            cards.hiddenCardError =
+              get().currentSession.getHiddenCardEditBlockedReason();
+          });
+          return;
+        }
+        set(({ cards }) => {
+          cards.pendingHiddenCards[key] = hidden;
+          cards.hiddenCardError = null;
+        });
+        try {
+          const result = await window.electron.session.setCatalogueCardHidden(
+            game,
+            cardName,
+            hidden,
+          );
+          if (game !== get().settings.getSelectedGame()) return;
+          if (!result.success) {
+            set(({ cards }) => {
+              cards.hiddenCardError = result.error;
+            });
+            return;
+          }
+          await get().cards.loadCards({ force: true });
+        } catch {
+          if (game === get().settings.getSelectedGame())
+            set(({ cards }) => {
+              cards.hiddenCardError =
+                "Unable to save card visibility. Please try again.";
+            });
+        } finally {
+          set(({ cards }) => {
+            delete cards.pendingHiddenCards[key];
+          });
+        }
+      },
       page: {
+        context: { league: null, raritySource: "poe.ninja", filterId: null },
         cards: [],
         totalCards: 0,
         filteredCount: 0,
+        hiddenCount: 0,
         currentPage: 1,
         totalPages: 0,
       },
@@ -152,13 +300,13 @@ export const createCardsSlice: StateCreator<
           cards.currentPage = page;
         }, false),
       getCanImportConfig: () =>
-        !get().currentSession.isLoading &&
-        !get().currentSession.getIsCurrentSessionActive(),
+        get().currentSession.getHiddenCardEditBlockedReason() === null,
       transferFilterConfig: async (action) => {
         if (get().cards.isTransferringConfig) return;
         if (action === "import" && !get().cards.getCanImportConfig()) {
           set(({ cards }) => {
-            cards.filterConfigError = HIDDEN_CARD_IMPORT_BLOCKED;
+            cards.filterConfigError =
+              get().currentSession.getHiddenCardEditBlockedReason();
           });
           return;
         }

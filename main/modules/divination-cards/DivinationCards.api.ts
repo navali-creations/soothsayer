@@ -4,6 +4,8 @@ import type { Rarity } from "~/types/data-stores";
 
 import { DivinationCardsChannel } from "./DivinationCards.channels";
 import type {
+  CardsViewMode,
+  CardsViewModeResultDTO,
   DivinationCardDTO,
   DivinationCardSearchDTO,
   DivinationCardStatsDTO,
@@ -14,6 +16,20 @@ import type {
 } from "./DivinationCards.dto";
 
 export const DivinationCardsApi = {
+  getViewMode: async (): Promise<CardsViewMode> => {
+    const result: CardsViewModeResultDTO = await ipcRenderer.invoke(
+      DivinationCardsChannel.GetViewMode,
+    );
+    if (!result.success) throw new Error(result.error);
+    return result.viewMode;
+  },
+  setViewMode: async (viewMode: CardsViewMode): Promise<void> => {
+    const result: CardsViewModeResultDTO = await ipcRenderer.invoke(
+      DivinationCardsChannel.SetViewMode,
+      viewMode,
+    );
+    if (!result.success) throw new Error(result.error);
+  },
   getPage: async (
     game: "poe1" | "poe2",
     options: DivinationCardsPageOptionsDTO,

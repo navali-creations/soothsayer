@@ -3,8 +3,11 @@ import { join } from "node:path";
 
 import { BrowserWindow, dialog, ipcMain } from "electron";
 
+import { parseCardsBulkOptions } from "~/main/modules/divination-cards/DivinationCards.compute";
+import type { DivinationCardsBulkOptionsDTO } from "~/main/modules/divination-cards/DivinationCards.dto";
 import { prepareExportDirectory } from "~/main/utils/export-directory";
 import {
+  assertBoolean,
   assertCardName,
   assertGameType,
   assertTrustedSender,
@@ -17,8 +20,14 @@ import { CurrentSessionChannel } from "./CurrentSession.channels";
 import type {
   CardFilterImportSummaryDTO,
   CardFilterTransferResultDTO,
+  CardHiddenBulkUpdateResultDTO,
+  CardHiddenUpdateResultDTO,
 } from "./CurrentSession.dto";
-import { HIDDEN_CARD_IMPORT_BLOCKED } from "./CurrentSession.dto";
+import {
+  HIDDEN_CARD_EDIT_BLOCKED,
+  HIDDEN_CARD_IMPORT_BLOCKED,
+  HIDDEN_CARD_TRANSFER_BLOCKED,
+} from "./CurrentSession.dto";
 
 export class CardFilterImportBlockedError extends Error {
   constructor() {
@@ -31,7 +40,18 @@ const MAX_CONFIG_BYTES = 1024 * 1024;
 const MAX_CARDS = 5000;
 
 interface CardFilterActions {
+  setFilteredCardsHidden: (
+    game: GameType,
+    options: DivinationCardsBulkOptionsDTO,
+    hidden: boolean,
+  ) => Promise<CardHiddenBulkUpdateResultDTO>;
+  setCardHidden: (
+    game: GameType,
+    cardName: string,
+    hidden: boolean,
+  ) => Promise<CardHiddenUpdateResultDTO>;
   isSessionActive: (game: GameType) => boolean;
+  onTransferStateChanged: (active: boolean) => void;
   getExportDirectory: () => Promise<string | null>;
   getCards: (game: GameType) => string[];
   importCards: (
@@ -45,6 +65,62 @@ export class CurrentSessionCardFilterService {
   private transferring = false;
 
   constructor(private readonly actions: CardFilterActions) {
+    const bulkChannel = CurrentSessionChannel.SetFilteredCardsHidden;
+    ipcMain.handle(
+      bulkChannel,
+      async (
+        event,
+        game: GameType,
+        input: unknown,
+        hidden: boolean,
+      ): Promise<CardHiddenBulkUpdateResultDTO> => {
+        try {
+          assertTrustedSender(event, bulkChannel);
+          assertGameType(game, bulkChannel);
+          const options = parseCardsBulkOptions(input, bulkChannel);
+          assertBoolean(hidden, "hidden", bulkChannel);
+          if (this.isAnySessionActive())
+            return { success: false, error: HIDDEN_CARD_EDIT_BLOCKED };
+          if (this.transferring)
+            return { success: false, error: HIDDEN_CARD_TRANSFER_BLOCKED };
+          return await this.actions.setFilteredCardsHidden(
+            game,
+            options,
+            hidden,
+          );
+        } catch (error) {
+          if (error instanceof IpcValidationError)
+            return handleValidationError(error, bulkChannel);
+          return { success: false, error: "Unable to save hidden cards" };
+        }
+      },
+    );
+    const updateChannel = CurrentSessionChannel.SetCatalogueCardHidden;
+    ipcMain.handle(
+      updateChannel,
+      async (
+        event,
+        game: GameType,
+        cardName: string,
+        hidden: boolean,
+      ): Promise<CardHiddenUpdateResultDTO> => {
+        try {
+          assertTrustedSender(event, updateChannel);
+          assertGameType(game, updateChannel);
+          assertCardName(cardName, updateChannel);
+          assertBoolean(hidden, "hidden", updateChannel);
+          if (this.isAnySessionActive())
+            return { success: false, error: HIDDEN_CARD_EDIT_BLOCKED };
+          if (this.transferring)
+            return { success: false, error: HIDDEN_CARD_TRANSFER_BLOCKED };
+          return await this.actions.setCardHidden(game, cardName, hidden);
+        } catch (error) {
+          if (error instanceof IpcValidationError)
+            return handleValidationError(error, updateChannel);
+          return { success: false, error: "Unable to save card visibility" };
+        }
+      },
+    );
     for (const action of ["export", "import"] as const) {
       const channel =
         action === "export"
@@ -56,7 +132,7 @@ export class CurrentSessionCardFilterService {
           try {
             assertTrustedSender(event, channel);
             assertGameType(game, channel);
-            if (action === "import" && this.actions.isSessionActive(game)) {
+            if (action === "import" && this.isAnySessionActive()) {
               return { success: false, error: HIDDEN_CARD_IMPORT_BLOCKED };
             }
             if (this.transferring)
@@ -69,11 +145,13 @@ export class CurrentSessionCardFilterService {
               return { success: false, error: "Main window is unavailable" };
             this.transferring = true;
             try {
+              this.actions.onTransferStateChanged(true);
               return action === "export"
                 ? await this.exportConfig(window, game)
                 : await this.importConfig(window, game);
             } finally {
               this.transferring = false;
+              this.actions.onTransferStateChanged(false);
             }
           } catch (error) {
             if (error instanceof CardFilterImportBlockedError)
@@ -88,6 +166,17 @@ export class CurrentSessionCardFilterService {
         },
       );
     }
+  }
+
+  public getIsTransferring(): boolean {
+    return this.transferring;
+  }
+
+  private isAnySessionActive(): boolean {
+    return (
+      this.actions.isSessionActive("poe1") ||
+      this.actions.isSessionActive("poe2")
+    );
   }
 
   private async exportConfig(

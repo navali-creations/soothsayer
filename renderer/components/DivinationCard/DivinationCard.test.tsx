@@ -121,7 +121,7 @@ describe("DivinationCard", () => {
       renderWithProviders(<DivinationCard card={card} />);
 
       expect(
-        queryTooltipTrigger("Boss-exclusive card"),
+        queryTooltipTrigger("Content-specific card"),
       ).not.toBeInTheDocument();
     });
 
@@ -191,7 +191,7 @@ describe("DivinationCard", () => {
       });
       renderWithProviders(<DivinationCard card={card} />);
 
-      expect(queryTooltipTrigger("Boss-exclusive card")).toBeInTheDocument();
+      expect(queryTooltipTrigger("Content-specific card")).toBeInTheDocument();
     });
 
     it("hides BossIndicator when fromBoss is false", () => {
@@ -202,7 +202,7 @@ describe("DivinationCard", () => {
       renderWithProviders(<DivinationCard card={card} />);
 
       expect(
-        queryTooltipTrigger("Boss-exclusive card"),
+        queryTooltipTrigger("Content-specific card"),
       ).not.toBeInTheDocument();
     });
 
@@ -211,7 +211,7 @@ describe("DivinationCard", () => {
       renderWithProviders(<DivinationCard card={card} />);
 
       expect(
-        queryTooltipTrigger("Boss-exclusive card"),
+        queryTooltipTrigger("Content-specific card"),
       ).not.toBeInTheDocument();
     });
 
@@ -385,7 +385,7 @@ describe("DivinationCard", () => {
         "4",
       );
       expect(
-        queryTooltipTrigger("Boss-exclusive card"),
+        queryTooltipTrigger("Content-specific card"),
       ).not.toBeInTheDocument();
       expect(
         queryTooltipTrigger(

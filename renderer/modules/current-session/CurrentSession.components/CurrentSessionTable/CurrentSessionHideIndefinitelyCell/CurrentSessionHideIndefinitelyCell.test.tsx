@@ -1,5 +1,5 @@
 import type { CellContext } from "@tanstack/react-table";
-import { fireEvent, render, screen } from "@testing-library/react";
+import { render, screen } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import type { AppTableFeatures } from "~/renderer/components/Table/Table.utils";
@@ -11,15 +11,9 @@ import { createCurrentSessionHideIndefinitelyColumn } from "./createCurrentSessi
 
 vi.mock("~/renderer/store", () => ({ useBoundStore: vi.fn() }));
 
-const toggle = vi.fn();
 const store = {
   currentSession: {
-    toggleCardHiddenIndefinitely: toggle,
-    isLoading: false,
-    isSavingCardVisibility: false,
-    getIsSavingCardVisibility: (): boolean =>
-      store.currentSession.isSavingCardVisibility,
-    getSession: vi.fn(() => ({ priceSnapshot: {} as object | null })),
+    getHiddenCardEditBlockedReason: () => null,
   },
 };
 
@@ -39,10 +33,6 @@ const renderCell = (overrides: Partial<CardEntry> = {}) => {
 };
 
 beforeEach(() => {
-  toggle.mockReset();
-  store.currentSession.isLoading = false;
-  store.currentSession.isSavingCardVisibility = false;
-  store.currentSession.getSession.mockReturnValue({ priceSnapshot: {} });
   vi.mocked(useBoundStore).mockImplementation((selector) =>
     selector(store as never),
   );
@@ -64,7 +54,7 @@ describe("indefinite visibility cell", () => {
     expect(screen.queryByRole("button")).not.toBeInTheDocument();
   });
 
-  it("shows a dim icon for a temporary hide and toggles the card", () => {
+  it("shows a disabled dim indicator for a temporary hide", () => {
     renderCell();
     const button = screen.getByRole("button", {
       name: "Hide this card indefinitely in future sessions",
@@ -72,36 +62,18 @@ describe("indefinite visibility cell", () => {
     expect(button).toHaveAttribute("aria-pressed", "false");
     expect(button.querySelector("svg")).toHaveClass("text-base-content/40");
     expect(button.querySelector("svg")).toHaveClass("size-4", "shrink-0");
-    fireEvent.click(button);
-    expect(toggle).toHaveBeenCalledWith("The Doctor");
+    expect(button).toBeDisabled();
   });
 
-  it("shows the same icon in orange when enabled", () => {
+  it("shows a disabled orange indicator for a remembered hide", () => {
     renderCell({ hideIndefinitely: true });
     const button = screen.getByRole("button", {
       name: /Stop hiding this card in future sessions/,
     });
     expect(button).toHaveAttribute("aria-pressed", "true");
     expect(button.querySelector("svg")).toHaveClass("text-orange-400");
-    fireEvent.click(button);
-    expect(toggle).toHaveBeenCalledWith("The Doctor");
+    expect(button).toBeDisabled();
   });
-
-  it.each(["loading", "saving", "no snapshot"])(
-    "disables the toggle when %s",
-    (state) => {
-      store.currentSession.isLoading = state === "loading";
-      store.currentSession.isSavingCardVisibility = state === "saving";
-      if (state === "no snapshot")
-        store.currentSession.getSession.mockReturnValue({
-          priceSnapshot: null,
-        });
-      renderCell();
-      expect(screen.getByRole("button")).toBeDisabled();
-      fireEvent.click(screen.getByRole("button"));
-      expect(toggle).not.toHaveBeenCalled();
-    },
-  );
 
   it("provides a compact, unsortable column", () => {
     const column = createCurrentSessionHideIndefinitelyColumn();

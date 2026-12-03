@@ -104,6 +104,101 @@ describe("CurrentSessionSlice", () => {
   // ─── Initial State ───────────────────────────────────────────────────
 
   describe("initial state", () => {
+    it("hydrates a stopping lock and observes completion from another window", async () => {
+      electron.session.getCardRuleEditState.mockResolvedValueOnce({
+        isTransferring: false,
+        isStopping: true,
+      });
+      await store.getState().currentSession.hydrate();
+      expect(
+        store.getState().currentSession.getHiddenCardEditBlockedReason(),
+      ).toContain("Finish all active sessions");
+      const cleanup = store.getState().currentSession.startListening();
+      electron.session.onCardRuleEditStateChanged.mock.calls.at(-1)![0]({
+        isTransferring: false,
+        isStopping: false,
+      });
+      expect(
+        store.getState().currentSession.getHiddenCardEditBlockedReason(),
+      ).toBeNull();
+      cleanup();
+    });
+    it("keeps controls locked after the inactive event until the stop request settles", async () => {
+      const stop = Promise.withResolvers<{ success: boolean }>();
+      electron.session.stop.mockReturnValueOnce(stop.promise);
+      const cleanup = store.getState().currentSession.startListening();
+      store.setState((s) => {
+        s.currentSession.poe1SessionInfo = makeSessionInfo();
+      });
+      const stopping = store.getState().currentSession.stopSession();
+      await vi.waitFor(() =>
+        expect(electron.session.stop).toHaveBeenCalledOnce(),
+      );
+      electron.session.onStateChanged.mock.calls.at(-1)![0]({
+        game: "poe1",
+        isActive: false,
+        sessionInfo: null,
+      });
+      expect(store.getState().currentSession.isLoading).toBe(false);
+      expect(store.getState().cards.getCanEditHiddenCards()).toBe(false);
+      await store.getState().currentSession.stopSession();
+      expect(electron.session.stop).toHaveBeenCalledOnce();
+      stop.resolve({ success: true });
+      await stopping;
+      expect(store.getState().cards.getCanEditHiddenCards()).toBe(true);
+      cleanup();
+    });
+    it("keeps the other game's pending stop locked when the first one finishes", async () => {
+      const first = Promise.withResolvers<{ success: boolean }>();
+      const second = Promise.withResolvers<{ success: boolean }>();
+      electron.session.stop
+        .mockReturnValueOnce(first.promise)
+        .mockReturnValueOnce(second.promise);
+      const stoppingFirst = store.getState().currentSession.stopSession();
+      await vi.waitFor(() =>
+        expect(electron.session.stop).toHaveBeenCalledTimes(1),
+      );
+      store.setState((s) => {
+        s.settings.selectedGame = "poe2";
+      });
+      const stoppingSecond = store.getState().currentSession.stopSession();
+      await vi.waitFor(() =>
+        expect(electron.session.stop).toHaveBeenCalledTimes(2),
+      );
+      first.resolve({ success: true });
+      await stoppingFirst;
+      expect(store.getState().cards.getCanEditHiddenCards()).toBe(false);
+      second.resolve({ success: false });
+      await stoppingSecond;
+      expect(store.getState().cards.getCanEditHiddenCards()).toBe(true);
+    });
+    it("hydrates the transfer lock and ignores an older read after a transfer event", async () => {
+      const read = Promise.withResolvers<{
+        isTransferring: boolean;
+        isStopping: boolean;
+      }>();
+      electron.session.getCardRuleEditState.mockReturnValueOnce(read.promise);
+      const unsubscribe = vi.fn();
+      electron.session.onCardRuleEditStateChanged.mockReturnValueOnce(
+        unsubscribe,
+      );
+      const cleanup = store.getState().currentSession.startListening();
+      const hydrating = store.getState().currentSession.hydrate();
+      const onTransfer =
+        electron.session.onCardRuleEditStateChanged.mock.calls.at(-1)![0];
+      onTransfer({ isTransferring: true, isStopping: false });
+      read.resolve({ isTransferring: false, isStopping: false });
+      await hydrating;
+      expect(
+        store.getState().currentSession.getHiddenCardEditBlockedReason(),
+      ).toContain("config transfer");
+      onTransfer({ isTransferring: false, isStopping: false });
+      expect(
+        store.getState().currentSession.getHiddenCardEditBlockedReason(),
+      ).toBeNull();
+      cleanup();
+      expect(unsubscribe).toHaveBeenCalledOnce();
+    });
     it("has correct default values", () => {
       const { currentSession } = store.getState();
       expect(currentSession.poe1Session).toBeNull();
@@ -1317,7 +1412,7 @@ describe("CurrentSessionSlice", () => {
     });
   });
 
-  describe("toggleCardHiddenIndefinitely", () => {
+  describe("card visibility save coordination", () => {
     beforeEach(() => {
       store = createTestStore({ settings: { selectedGame: "poe1" } });
       const session = makeSession();
@@ -1329,7 +1424,7 @@ describe("CurrentSessionSlice", () => {
 
     it("keeps pending saves and failures isolated between game views", async () => {
       let finishPoe1!: (result: { success: boolean }) => void;
-      electron.session.setCardHiddenIndefinitely
+      electron.session.updateCardPriceVisibility
         .mockReturnValueOnce(
           new Promise((resolve) => {
             finishPoe1 = resolve;
@@ -1343,7 +1438,7 @@ describe("CurrentSessionSlice", () => {
       });
       const pendingPoe1 = store
         .getState()
-        .currentSession.toggleCardHiddenIndefinitely("The Doctor");
+        .currentSession.toggleCardPriceVisibility("The Doctor");
       store.setState((state) => {
         state.settings.selectedGame = "poe2";
       });
@@ -1352,10 +1447,10 @@ describe("CurrentSessionSlice", () => {
       );
       await store
         .getState()
-        .currentSession.toggleCardHiddenIndefinitely("The Doctor");
+        .currentSession.toggleCardPriceVisibility("The Doctor");
       expect(
-        electron.session.setCardHiddenIndefinitely,
-      ).toHaveBeenNthCalledWith(2, "poe2", "The Doctor", true);
+        electron.session.updateCardPriceVisibility,
+      ).toHaveBeenNthCalledWith(2, "poe2", "current", "The Doctor", false);
       expect(store.getState().currentSession.isSavingCardVisibility.poe1).toBe(
         true,
       );
@@ -1375,7 +1470,7 @@ describe("CurrentSessionSlice", () => {
     it("ignores a previous session's completion while a new session saves", async () => {
       let finishOld!: (result: { success: boolean }) => void;
       let finishNew!: (result: { success: boolean }) => void;
-      electron.session.setCardHiddenIndefinitely
+      electron.session.updateCardPriceVisibility
         .mockReturnValueOnce(
           new Promise((resolve) => {
             finishOld = resolve;
@@ -1389,7 +1484,7 @@ describe("CurrentSessionSlice", () => {
       store.getState().currentSession.startListening();
       const pendingOld = store
         .getState()
-        .currentSession.toggleCardHiddenIndefinitely("The Doctor");
+        .currentSession.toggleCardPriceVisibility("The Doctor");
       const stateChanged =
         electron.session.onStateChanged.mock.calls.at(-1)![0];
       stateChanged({ game: "poe1", isActive: false, sessionInfo: null });
@@ -1400,7 +1495,7 @@ describe("CurrentSessionSlice", () => {
       });
       const pendingNew = store
         .getState()
-        .currentSession.toggleCardHiddenIndefinitely("The Doctor");
+        .currentSession.toggleCardPriceVisibility("The Doctor");
       finishOld({ success: false });
       await pendingOld;
       expect(store.getState().currentSession.getIsSavingCardVisibility()).toBe(
@@ -1414,46 +1509,6 @@ describe("CurrentSessionSlice", () => {
       expect(store.getState().currentSession.getIsSavingCardVisibility()).toBe(
         false,
       );
-    });
-
-    it.each([false, true])(
-      "saves the opposite preference of %s and waits for backend updates",
-      async (hidden) => {
-        store.setState((state) => {
-          state.currentSession.poe1Session!.cards[0].hideIndefinitely = hidden;
-        });
-        await store
-          .getState()
-          .currentSession.toggleCardHiddenIndefinitely("The Doctor");
-        expect(electron.session.setCardHiddenIndefinitely).toHaveBeenCalledWith(
-          "poe1",
-          "The Doctor",
-          !hidden,
-        );
-        expect(
-          store.getState().currentSession.poe1Session?.cards[0]
-            .hideIndefinitely,
-        ).toBe(hidden);
-        expect(
-          store.getState().currentSession.isSavingCardVisibility.poe1,
-        ).toBe(false);
-      },
-    );
-
-    it("ignores visible cards, missing cards and missing sessions", async () => {
-      await store
-        .getState()
-        .currentSession.toggleCardHiddenIndefinitely("Rain of Chaos");
-      await store
-        .getState()
-        .currentSession.toggleCardHiddenIndefinitely("missing");
-      store.setState((state) => {
-        state.currentSession.poe1Session = null;
-      });
-      await store
-        .getState()
-        .currentSession.toggleCardHiddenIndefinitely("The Doctor");
-      expect(electron.session.setCardHiddenIndefinitely).not.toHaveBeenCalled();
     });
 
     it("carries remembered flags through deltas for new and existing cards", () => {
@@ -1496,16 +1551,16 @@ describe("CurrentSessionSlice", () => {
       "surfaces %s failures without changing the remembered choice",
       async (failure) => {
         if (failure === "response")
-          electron.session.setCardHiddenIndefinitely.mockResolvedValueOnce({
+          electron.session.updateCardPriceVisibility.mockResolvedValueOnce({
             success: false,
           });
         else
-          electron.session.setCardHiddenIndefinitely.mockRejectedValueOnce(
+          electron.session.updateCardPriceVisibility.mockRejectedValueOnce(
             new Error("failed"),
           );
         await store
           .getState()
-          .currentSession.toggleCardHiddenIndefinitely("The Doctor");
+          .currentSession.toggleCardPriceVisibility("The Doctor");
         expect(store.getState().currentSession.cardVisibilityErrors.poe1).toBe(
           "Unable to save card visibility. Please try again.",
         );
@@ -1521,7 +1576,7 @@ describe("CurrentSessionSlice", () => {
 
     it("prevents overlapping visibility saves and clears an error on retry", async () => {
       let finish!: (result: { success: boolean }) => void;
-      electron.session.setCardHiddenIndefinitely.mockReturnValueOnce(
+      electron.session.updateCardPriceVisibility.mockReturnValueOnce(
         new Promise((resolve) => {
           finish = resolve;
         }),
@@ -1531,7 +1586,7 @@ describe("CurrentSessionSlice", () => {
       });
       const pending = store
         .getState()
-        .currentSession.toggleCardHiddenIndefinitely("The Doctor");
+        .currentSession.toggleCardPriceVisibility("The Doctor");
       expect(store.getState().currentSession.isSavingCardVisibility.poe1).toBe(
         true,
       );
@@ -1540,14 +1595,10 @@ describe("CurrentSessionSlice", () => {
       ).toBeNull();
       await store
         .getState()
-        .currentSession.toggleCardHiddenIndefinitely("The Doctor");
-      await store
-        .getState()
         .currentSession.toggleCardPriceVisibility("The Doctor");
-      expect(electron.session.setCardHiddenIndefinitely).toHaveBeenCalledTimes(
+      expect(electron.session.updateCardPriceVisibility).toHaveBeenCalledTimes(
         1,
       );
-      expect(electron.session.updateCardPriceVisibility).not.toHaveBeenCalled();
       finish({ success: true });
       await pending;
       expect(store.getState().currentSession.isSavingCardVisibility.poe1).toBe(
