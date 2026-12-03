@@ -174,6 +174,36 @@ test.describe("Card Browsing Flow", () => {
       expect(pageContent).toBeTruthy();
     });
 
+    test("dismisses button tooltips after pointer leave and keyboard blur", async ({
+      page,
+    }) => {
+      const table = page.getByRole("button", {
+        name: "Table view",
+        exact: true,
+      });
+      const tooltip = page.getByRole("tooltip", {
+        name: "Table view",
+        exact: true,
+        includeHidden: true,
+      });
+
+      await table.hover();
+      await expect(tooltip).toBeVisible();
+      await table.click();
+      await page.mouse.move(0, 0);
+
+      await expect(table).toBeFocused();
+      await expect(tooltip).not.toBeVisible();
+
+      await page.keyboard.press("Tab");
+      await page.keyboard.press("Shift+Tab");
+      await expect(table).toBeFocused();
+      await expect(tooltip).toBeVisible();
+
+      await page.keyboard.press("Tab");
+      await expect(tooltip).not.toBeVisible();
+    });
+
     test("switches views, previews cards, and remembers table view after reloading", async ({
       page,
     }) => {

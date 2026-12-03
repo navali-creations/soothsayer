@@ -6,6 +6,7 @@ import {
   type HTMLAttributes,
   isValidElement,
   type MouseEvent,
+  type PointerEvent,
   type ReactNode,
   useEffect,
   useId,
@@ -42,6 +43,7 @@ const Tooltip = ({
   onFocus,
   onMouseEnter,
   onMouseLeave,
+  onPointerDown,
   open = false,
   placement = "bottom",
   style,
@@ -79,7 +81,8 @@ const Tooltip = ({
 
   const handleFocus = (event: FocusEvent<HTMLElement>) => {
     if (!disableTooltip) {
-      setIsFocused(true);
+      // Mouse focus should not keep the tooltip open after hover ends.
+      setIsFocused(event.target.matches(":focus-visible"));
     }
     onFocus?.(event);
   };
@@ -87,6 +90,11 @@ const Tooltip = ({
   const handleBlur = (event: FocusEvent<HTMLElement>) => {
     setIsFocused(false);
     onBlur?.(event);
+  };
+
+  const handlePointerDown = (event: PointerEvent<HTMLElement>) => {
+    setIsFocused(false);
+    onPointerDown?.(event);
   };
 
   const anchorStyle = { ...style, anchorName } as CSSProperties;
@@ -116,6 +124,7 @@ const Tooltip = ({
       onFocus={handleFocus}
       onMouseEnter={handleMouseEnter}
       onMouseLeave={handleMouseLeave}
+      onPointerDown={handlePointerDown}
       style={anchorStyle}
     >
       {describedChildren}
