@@ -1,5 +1,31 @@
 # soothsayer
 
+## 1.4.0
+
+### Minor Changes
+
+- [`38325d1`](https://github.com/navali-creations/soothsayer/commit/38325d19c0d356c9431c91fb1f4e89925eabca69) Thanks [@sbsrnt](https://github.com/sbsrnt)!
+
+  **Added:** A table view for browsing and managing cards in **Cards**.
+
+  Switch between **Grid view** and **Table view** beside **All Rarities**. Grid remains the default, and Soothsayer remembers your preferred view after restarting.
+
+  - **Card overview:** compare rarity, boss-card status, disabled status, and indefinite hiding in one list. Hover a card name to preview it. Table headers stay visible while scrolling, and rarity badges match your selected filter's colors.
+  - **Hidden-card controls:** use the dimmed or orange icon to change a card's future-session rule. The column header updates every card matching your filters across all pages, such as all Common cards.
+  - **Between sessions:** manage indefinite hiding from **Cards** or completed **Sessions**. Controls stay locked while either game's session is active or stopping, and during config transfers. **Current Session** shows the remembered state without allowing edits.
+  - **Session visibility:** while rule changes are locked, showing a card's price affects only the viewed session and preserves its future-session rule.
+
+- [`a95f41d`](https://github.com/navali-creations/soothsayer/commit/a95f41d0cf9e5c6255c1ea49c53b9fab898d2e58) Thanks [@sbsrnt](https://github.com/sbsrnt)!
+
+  **Added:** Share indefinitely hidden card lists from **Cards**.
+
+  Use the three-dot menu beside **All Rarities** to export a JSON config or import someone else's choices. Imports add to your existing list for the selected game and are available between sessions, so they apply to your next session.
+
+  - **Cards filters:** **Hidden only** replaces **Show all cards**. Hidden cards still appear in the normal list, while **Boss cards** and **Disabled cards** narrow the list to those categories and explain what they mean.
+  - **Card markers:** orange icons identify indefinitely hidden cards, disabled cards have a matching corner icon, and boss-card icons are now teal.
+  - **Exports:** JSON configs use the **Export folder** in **Settings**, shared with CSV exports. Export icons now match across **Cards** and **Sessions**.
+  - **Reliable browsing:** switching games, leagues, or filters keeps results in sync, and page numbers adjust when the list shrinks. Failed card loads offer **Retry**.
+
 ## 1.3.0
 
 ### Minor Changes
