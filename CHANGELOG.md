@@ -1,5 +1,33 @@
 # soothsayer
 
+## 1.4.1
+
+### Patch Changes
+
+- [`234cfed`](https://github.com/navali-creations/soothsayer/commit/234cfed82c4f94263bd07400619c392df22fc776) Thanks [@sbsrnt](https://github.com/sbsrnt)!
+
+  **Improved:** New releases are announced in Discord once their downloads are ready on GitHub.
+  
+  Announcements include release notes and a link to the GitHub release for downloads and the full list of changes.
+
+- [`2880c0e`](https://github.com/navali-creations/soothsayer/commit/2880c0e215e7f8ddfc532bed11eb6a58f93c8a6f) Thanks [@sbsrnt](https://github.com/sbsrnt)!
+
+  **Fixed:** Button tooltips no longer stay open after clicking.
+  
+  Tooltips close when you move the pointer away, without needing another click elsewhere. When navigating with the keyboard, they remain visible while the button is focused and close when focus moves away.
+
+- [`bd6b064`](https://github.com/navali-creations/soothsayer/commit/bd6b06499773cd38dba070ab450f02f12cd767c6) Thanks [@sbsrnt](https://github.com/sbsrnt)!
+
+  **Fixed:** Cards animate in order when filters change.
+  
+  The grid starts a fresh entrance sequence once the filtered results are ready, including cards that were already visible. This also applies when switching pages or rarity sources, and card animations respect reduced-motion preferences.
+
+- [`fa8be3f`](https://github.com/navali-creations/soothsayer/commit/fa8be3f4fcfb2738d62d237d23cf19a69c893eeb) Thanks [@sbsrnt](https://github.com/sbsrnt)!
+
+  **Fixed:** Release preparation completes when generating version updates and release notes.
+  
+  This restores automatic release preparation after the recent tooling updates.
+
 ## 1.4.0
 
 ### Minor Changes
