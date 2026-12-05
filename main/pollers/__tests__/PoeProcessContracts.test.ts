@@ -62,7 +62,7 @@ describe("PoE process helper contracts", () => {
     ).toHaveLength(3);
     expect(
       publishWorkflow.match(/assert-poe-process-helper-packaged\.mjs/g),
-    ).toHaveLength(4);
+    ).toHaveLength(3);
     expect(
       existsSync(
         resolve(

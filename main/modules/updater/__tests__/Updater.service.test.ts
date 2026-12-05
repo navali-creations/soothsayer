@@ -162,7 +162,6 @@ describe("UpdaterService", () => {
     });
 
     vi.restoreAllMocks();
-    vi.unstubAllEnvs();
     vi.useRealTimers();
   });
 
@@ -171,7 +170,6 @@ describe("UpdaterService", () => {
   describe("unsigned Mac updates", () => {
     it("checks GitHub and opens a manual download without starting Squirrel", async () => {
       Object.defineProperty(process, "platform", { value: "darwin" });
-      vi.stubEnv("VITE_MAC_SIGNED", "false");
       mockElectronApp.isPackaged = true;
       resetSingleton(UpdaterService);
       service = UpdaterService.getInstance();
@@ -310,8 +308,7 @@ describe("UpdaterService", () => {
       expect(mockAutoUpdaterCheckForUpdates).not.toHaveBeenCalled();
     });
 
-    it("should set feed URL and wire events when packaged on darwin", () => {
-      vi.stubEnv("VITE_MAC_SIGNED", "true");
+    it("uses manual updates when packaged on darwin", () => {
       mockElectronApp.isPackaged = true;
       Object.defineProperty(process, "platform", {
         value: "darwin",
@@ -325,8 +322,8 @@ describe("UpdaterService", () => {
       const mockWindow = createMockBrowserWindow();
       service.initialize(mockWindow);
 
-      expect(mockAutoUpdaterSetFeedURL).toHaveBeenCalledTimes(1);
-      expect(mockAutoUpdaterOn).toHaveBeenCalled();
+      expect(mockAutoUpdaterSetFeedURL).not.toHaveBeenCalled();
+      expect(mockAutoUpdaterOn).not.toHaveBeenCalled();
     });
 
     it("should use GitHub API polling on Linux instead of autoUpdater", () => {

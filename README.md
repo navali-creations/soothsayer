@@ -22,7 +22,7 @@ Path of Exile 2 support is ready and waiting for when stacked decks become avail
 > For Linux users: the AppImage build is the easiest portable option. On Ubuntu 22.04 install libfuse2; on Ubuntu 24.04+ install libfuse2t64 before launching it.
 
 Mac builds target Apple Silicon on macOS 13 or later. Installation, first-launch
-security prompts, manual updates, and optional signing are covered in the
+security prompts and manual updates are covered in the
 [macOS guide](docs/macos.md).
 
 ---

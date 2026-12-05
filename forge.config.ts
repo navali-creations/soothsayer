@@ -29,14 +29,6 @@ const poeProcessHelperResource = `./helpers/bin/${helperManifest.resourceDirecto
 const supportsPoeProcessHelper = ["win32", "linux", "darwin"].includes(
   process.platform,
 );
-const signMacRelease =
-  process.platform === "darwin" && process.env.SOOTHSAYER_MAC_SIGN === "true";
-
-function requiredMacSigningVariable(name: string): string {
-  const value = process.env[name]?.trim();
-  if (!value) throw new Error(`Missing macOS signing configuration: ${name}`);
-  return value;
-}
 
 function buildPoeProcessHelper(): void {
   const scriptPath = path.resolve(
@@ -134,27 +126,16 @@ const config: ForgeConfig = {
     appBundleId: "com.navali.soothsayer",
     appCategoryType: "public.app-category.games",
     protocols: [{ name: "Soothsayer", schemes: ["soothsayer"] }],
-    ...(signMacRelease
+    ...(process.platform === "darwin"
       ? {
           osxSign: {
-            identity: requiredMacSigningVariable("MAC_SIGN_IDENTITY"),
-            hardenedRuntime: true,
-          },
-          osxNotarize: {
-            appleApiKey: requiredMacSigningVariable("APPLE_API_KEY_PATH"),
-            appleApiKeyId: requiredMacSigningVariable("APPLE_API_KEY_ID"),
-            appleApiIssuer: requiredMacSigningVariable("APPLE_API_ISSUER"),
+            // Apple Silicon requires a local signature; this needs no Apple account.
+            identity: "-",
+            identityValidation: false,
+            preAutoEntitlements: false,
           },
         }
-      : process.platform === "darwin"
-        ? {
-            osxSign: {
-              identity: "-",
-              identityValidation: false,
-              preAutoEntitlements: false,
-            },
-          }
-        : {}),
+      : {}),
     extraResource: [
       "./renderer/assets/logo",
       "./.forge-staging/poe1",

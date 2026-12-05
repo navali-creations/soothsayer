@@ -59,10 +59,7 @@ class UpdaterService {
   private updateDownloaded = false;
   private initialized = false;
   private autoUpdaterConfigured = false;
-  private useManualUpdates =
-    process.platform === "linux" ||
-    (process.platform === "darwin" &&
-      import.meta.env.VITE_MAC_SIGNED !== "true");
+  private useManualUpdates = ["linux", "darwin"].includes(process.platform);
 
   static getInstance(): UpdaterService {
     if (!UpdaterService._instance) {
@@ -72,14 +69,13 @@ class UpdaterService {
   }
 
   /**
-   * Initialize the updater: configure autoUpdater feed (win32/darwin) or
-   * GitHub API polling (Linux/unsigned macOS), wire events, register IPC handlers, and
+   * Initialize the updater: configure autoUpdater feed (Windows) or
+   * GitHub API polling (Linux/macOS), wire events, register IPC handlers, and
    * start periodic checks.
    *
    * On Windows, Electron's autoUpdater is powered by Squirrel.Windows which
    * handles atomic updates, rollback, shortcut management, and delta updates.
-   * On signed macOS builds it uses Squirrel.Mac.
-   * On Linux and unsigned macOS builds we poll the GitHub API for new
+   * On Linux and macOS we poll the GitHub API for new
    * releases and direct the user to the releases page to download manually.
    */
   public initialize(mainWindow: BrowserWindow): void {
@@ -294,9 +290,9 @@ class UpdaterService {
   /**
    * Trigger an update check.
    *
-   * - Windows/signed macOS: calls autoUpdater.checkForUpdates() which auto-downloads
+   * - Windows: calls autoUpdater.checkForUpdates() which auto-downloads
    *   if an update is found.
-   * - Linux/unsigned macOS: fetches the GitHub API to compare versions and notifies the
+   * - Linux/macOS: fetches the GitHub API to compare versions and notifies the
    *   renderer if a newer release exists.
    */
   public checkForUpdates(): UpdateInfo | null {
@@ -333,9 +329,9 @@ class UpdaterService {
   /**
    * Apply the downloaded update.
    *
-   * - Windows/signed macOS: calls autoUpdater.quitAndInstall() which quits the app,
+   * - Windows: calls autoUpdater.quitAndInstall() which quits the app,
    *   lets Squirrel swap files atomically, and relaunches.
-   * - Linux/unsigned macOS: opens GitHub Releases for a manual download.
+   * - Linux/macOS: opens GitHub Releases for a manual download.
    */
   public installUpdate(): { success: boolean; error?: string } {
     if (this.useManualUpdates) {

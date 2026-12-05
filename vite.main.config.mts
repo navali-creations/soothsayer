@@ -25,8 +25,6 @@ function getSupabaseEnv(name: string): string {
 }
 
 const supabaseEnv = {
-  VITE_MAC_SIGNED:
-    process.env.SOOTHSAYER_MAC_SIGN === "true" ? "true" : "false",
   VITE_SUPABASE_URL: getSupabaseEnv("VITE_SUPABASE_URL"),
   VITE_SUPABASE_PUBLISHABLE_KEY: getSupabaseEnv(
     "VITE_SUPABASE_PUBLISHABLE_KEY",

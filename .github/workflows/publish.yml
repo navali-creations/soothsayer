@@ -340,36 +340,6 @@ jobs:
         run: pnpm install --frozen-lockfile --ignore-scripts
       - name: Rebuild build dependencies
         run: pnpm rebuild electron esbuild
-      - name: Import Apple signing credentials
-        if: vars.MACOS_SIGNING_ENABLED == 'true'
-        shell: bash
-        env:
-          MAC_CERTIFICATE_BASE64: ${{ secrets.MAC_CERTIFICATE_BASE64 }}
-          MAC_CERTIFICATE_PASSWORD: ${{ secrets.MAC_CERTIFICATE_PASSWORD }}
-          MAC_SIGN_IDENTITY: ${{ secrets.MAC_SIGN_IDENTITY }}
-          APPLE_API_KEY_BASE64: ${{ secrets.APPLE_API_KEY_BASE64 }}
-          APPLE_API_KEY_ID: ${{ secrets.APPLE_API_KEY_ID }}
-          APPLE_API_ISSUER: ${{ secrets.APPLE_API_ISSUER }}
-        run: |
-          set -euo pipefail
-          for name in MAC_CERTIFICATE_BASE64 MAC_CERTIFICATE_PASSWORD MAC_SIGN_IDENTITY APPLE_API_KEY_BASE64 APPLE_API_KEY_ID APPLE_API_ISSUER; do
-            if [ -z "${!name}" ]; then
-              echo "::error::Missing required signing secret: $name"
-              exit 1
-            fi
-          done
-          umask 077
-          printf '%s' "$MAC_CERTIFICATE_BASE64" | base64 --decode > "$RUNNER_TEMP/mac-signing.p12"
-          printf '%s' "$APPLE_API_KEY_BASE64" | base64 --decode > "$RUNNER_TEMP/AuthKey.p8"
-          KEYCHAIN="$RUNNER_TEMP/soothsayer-signing.keychain-db"
-          KEYCHAIN_PASSWORD=$(openssl rand -hex 32)
-          echo "::add-mask::$KEYCHAIN_PASSWORD"
-          security create-keychain -p "$KEYCHAIN_PASSWORD" "$KEYCHAIN"
-          security set-keychain-settings -lut 21600 "$KEYCHAIN"
-          security unlock-keychain -p "$KEYCHAIN_PASSWORD" "$KEYCHAIN"
-          security import "$RUNNER_TEMP/mac-signing.p12" -P "$MAC_CERTIFICATE_PASSWORD" -A -t cert -f pkcs12 -k "$KEYCHAIN"
-          security set-key-partition-list -S apple-tool:,apple:,codesign: -s -k "$KEYCHAIN_PASSWORD" "$KEYCHAIN"
-          security list-keychains -d user -s "$KEYCHAIN" login.keychain-db
       - name: Create production configuration
         shell: bash
         env:
@@ -387,25 +357,7 @@ jobs:
       - name: Build Mac distributables
         run: pnpm make --arch=arm64
         env:
-          SOOTHSAYER_MAC_SIGN: ${{ vars.MACOS_SIGNING_ENABLED == 'true' && 'true' || 'false' }}
-          MAC_SIGN_IDENTITY: ${{ secrets.MAC_SIGN_IDENTITY }}
-          APPLE_API_KEY_PATH: ${{ runner.temp }}/AuthKey.p8
-          APPLE_API_KEY_ID: ${{ secrets.APPLE_API_KEY_ID }}
-          APPLE_API_ISSUER: ${{ secrets.APPLE_API_ISSUER }}
           SENTRY_AUTH_TOKEN: ${{ secrets.SENTRY_AUTH_TOKEN }}
-      - name: Verify signed bundle and notarization
-        if: vars.MACOS_SIGNING_ENABLED == 'true'
-        shell: bash
-        run: |
-          set -euo pipefail
-          APP=out/Soothsayer-darwin-arm64/Soothsayer.app
-          node scripts/assert-poe-process-helper-packaged.mjs
-          codesign --verify --deep --strict --verbose=2 "$APP"
-          codesign --verify --strict "$APP/Contents/Resources/poe-process-helper/soothsayer-poe-process-helper"
-          xcrun stapler validate "$APP"
-          spctl --assess --type execute --verbose=2 "$APP"
-          test -f out/make/dmg/arm64/Soothsayer-arm64.dmg
-          find out/make -name '*darwin-arm64*.zip' | grep -q .
       - name: Verify Mac distributables
         shell: bash
         run: |
@@ -419,12 +371,6 @@ jobs:
           name: distributables-macos-arm64
           path: out/make/**/*
           if-no-files-found: error
-      - name: Remove signing credentials
-        if: always()
-        shell: bash
-        run: |
-          security delete-keychain "$RUNNER_TEMP/soothsayer-signing.keychain-db" || true
-          rm -f "$RUNNER_TEMP/mac-signing.p12" "$RUNNER_TEMP/AuthKey.p8"
 
   release:
     name: Create GitHub Release
