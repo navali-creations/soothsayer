@@ -32,6 +32,8 @@ For any work touching Supabase migrations, Postgres SQL, database tests, RLS pol
 
 Vitest covers main and renderer code through `vitest.main.config.mts` and `vitest.renderer.config.mts`. Prefer colocated tests beside the implementation: `main/modules/foo/__tests__/Foo.service.test.ts` or `renderer/modules/foo/Foo.slice/Foo.slice.test.ts`. Use Playwright specs under `e2e/flows/` for app-level behavior and helpers from `e2e/helpers/`. Supabase database tests use `supabase/tests/database/*.test.sql`; edge-function tests live in `supabase/functions/tests/`.
 
+Use the existing test runners and suite discovery. Do not add per-change test runners or commit temporary verification scripts. Keep one-off verification ephemeral and put permanent behavioral regression coverage in the established test suites.
+
 ## Commit & Pull Request Guidelines
 
 Recent history uses Conventional Commit prefixes such as `feat:`, `chore:`, and `chore(deps-dev):`; follow that style with concise, imperative summaries. Pull requests should describe the behavioral change, list verification commands run, link related issues when applicable, and include screenshots or recordings for visible UI changes.

@@ -14,6 +14,19 @@
 
 BEGIN;
 
+-- Role-switching assertions need pgTAP even when new functions default to private.
+-- These grants cover only pgTAP members and roll back with this test.
+DO $$
+BEGIN
+  EXECUTE (
+    SELECT string_agg(format('GRANT EXECUTE ON FUNCTION %s TO anon, authenticated, service_role', d.objid::regprocedure), ';')
+    FROM pg_depend d
+    WHERE d.classid = 'pg_proc'::regclass AND d.refclassid = 'pg_extension'::regclass
+      AND d.deptype = 'e' AND d.refobjid = (SELECT oid FROM pg_extension WHERE extname = 'pgtap')
+  );
+END;
+$$;
+
 SELECT plan(28);
 
 -- ═══════════════════════════════════════════════════════════════
