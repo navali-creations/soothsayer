@@ -64,7 +64,7 @@ Apple Silicon macOS host; cross-packaging from Windows/Linux is rejected so a
 helper for the wrong OS or architecture cannot be shipped accidentally.
 
 The CI workflow runs on the `macos-15` Apple Silicon runner, tests Rust and both
-Vitest suites, builds DMG/ZIP artifacts, and runs the existing Playwright runner
+Vitest suites, builds DMG/ZIP artifacts, smoke-tests the packaged app, and runs the existing Playwright runner
 with temporary user profiles. Its artifacts are available without signing
 secrets. The publish workflow includes Mac artifacts in normal version releases.
 

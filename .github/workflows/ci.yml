@@ -440,6 +440,30 @@ jobs:
           find out/make -name '*darwin-arm64*.zip' | grep -q .
           file out/Soothsayer-darwin-arm64/Soothsayer.app/Contents/MacOS/soothsayer | grep -q arm64
           out/Soothsayer-darwin-arm64/Soothsayer.app/Contents/Resources/poe-process-helper/soothsayer-poe-process-helper --once | node scripts/validate-poe-process-helper-payload.mjs
+      - name: Smoke test packaged Mac app
+        shell: bash
+        run: |
+          set -euo pipefail
+          PROFILE=$(mktemp -d "$RUNNER_TEMP/soothsayer-smoke.XXXXXX")
+          LOG="$RUNNER_TEMP/soothsayer-smoke.log"
+          out/Soothsayer-darwin-arm64/Soothsayer.app/Contents/MacOS/soothsayer --user-data-dir="$PROFILE" >"$LOG" 2>&1 &
+          APP_PID=$!
+          trap 'kill "$APP_PID" 2>/dev/null || true; wait "$APP_PID" 2>/dev/null || true' EXIT
+          for attempt in {1..60}; do
+            if grep -Fq '[Init] Main window created and ready' "$LOG"; then
+              cat "$LOG"
+              exit 0
+            fi
+            if ! kill -0 "$APP_PID" 2>/dev/null; then
+              cat "$LOG"
+              echo '::error::Packaged Mac app exited before initialization completed'
+              exit 1
+            fi
+            sleep 1
+          done
+          cat "$LOG"
+          echo '::error::Packaged Mac app did not finish initialization within 60 seconds'
+          exit 1
       - name: Build E2E main and preload
         run: node scripts/build-e2e.mjs
       - name: Test Mac app flows

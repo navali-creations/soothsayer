@@ -73,13 +73,13 @@ class UpdaterService {
 
   /**
    * Initialize the updater: configure autoUpdater feed (win32/darwin) or
-   * GitHub API polling (linux), wire events, register IPC handlers, and
+   * GitHub API polling (Linux/unsigned macOS), wire events, register IPC handlers, and
    * start periodic checks.
    *
    * On Windows, Electron's autoUpdater is powered by Squirrel.Windows which
    * handles atomic updates, rollback, shortcut management, and delta updates.
-   * On macOS it uses Squirrel.Mac.
-   * On Linux, autoUpdater is not supported — we poll the GitHub API for new
+   * On signed macOS builds it uses Squirrel.Mac.
+   * On Linux and unsigned macOS builds we poll the GitHub API for new
    * releases and direct the user to the releases page to download manually.
    */
   public initialize(mainWindow: BrowserWindow): void {
@@ -294,9 +294,9 @@ class UpdaterService {
   /**
    * Trigger an update check.
    *
-   * - win32/darwin: calls autoUpdater.checkForUpdates() which auto-downloads
+   * - Windows/signed macOS: calls autoUpdater.checkForUpdates() which auto-downloads
    *   if an update is found.
-   * - linux: fetches the GitHub API to compare versions and notifies the
+   * - Linux/unsigned macOS: fetches the GitHub API to compare versions and notifies the
    *   renderer if a newer release exists.
    */
   public checkForUpdates(): UpdateInfo | null {
@@ -333,10 +333,9 @@ class UpdaterService {
   /**
    * Apply the downloaded update.
    *
-   * - win32/darwin: calls autoUpdater.quitAndInstall() which quits the app,
+   * - Windows/signed macOS: calls autoUpdater.quitAndInstall() which quits the app,
    *   lets Squirrel swap files atomically, and relaunches.
-   * - linux: opens the GitHub Releases page in the default browser so the
-   *   user can download the new .deb/.rpm manually.
+   * - Linux/unsigned macOS: opens GitHub Releases for a manual download.
    */
   public installUpdate(): { success: boolean; error?: string } {
     if (this.useManualUpdates) {
