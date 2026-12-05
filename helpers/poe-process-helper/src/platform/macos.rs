@@ -141,4 +141,42 @@ mod tests {
         assert!(watch_parent_process(0).is_err());
         assert!(watch_parent_process(u32::MAX).is_err());
     }
+
+    #[test]
+    fn detects_a_native_bundle_process_and_observes_its_exit() {
+        // A temporary copy gives proc_pidpath a real app-bundle executable
+        // without needing the game, a desktop session, or window permissions.
+        let root =
+            std::env::temp_dir().join(format!("soothsayer-client-test-{}", std::process::id()));
+        let executable = root.join("PathOfExileClient.app/Contents/MacOS/PathOfExileClient");
+        std::fs::create_dir_all(executable.parent().unwrap()).unwrap();
+        std::fs::copy("/bin/sleep", &executable).unwrap();
+        let mut child = std::process::Command::new(&executable)
+            .arg("30")
+            .spawn()
+            .unwrap();
+        let pid = child.id();
+        // spawn returns before exec has necessarily completed.
+        let detected = (0..100).any(|_| {
+            if enumerate_poe_processes().unwrap().iter().any(|process| {
+                process.pid == pid && process.game == Some(crate::poe_process::PoeGame::Poe1)
+            }) {
+                return true;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(10));
+            false
+        });
+        child.kill().unwrap();
+        child.wait().unwrap();
+        let still_running = enumerate_poe_processes()
+            .unwrap()
+            .iter()
+            .any(|process| process.pid == pid);
+        std::fs::remove_dir_all(&root).unwrap();
+        assert!(detected, "the bundle's native executable was not detected");
+        assert!(
+            !still_running,
+            "the exited client was still reported running"
+        );
+    }
 }

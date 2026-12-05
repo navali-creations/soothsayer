@@ -973,7 +973,7 @@ describe("AppService", () => {
       );
     });
 
-    it("should call createMainWindow on activate", async () => {
+    it("does not start a second initialization when activation precedes window creation", async () => {
       const mockMainWindow = {
         createMainWindow: vi.fn(),
         isDestroyed: vi.fn(() => true),
@@ -985,7 +985,7 @@ describe("AppService", () => {
       const handler = getAppEventHandler(AppChannel.Activate);
       await handler();
 
-      expect(mockMainWindow.createMainWindow).toHaveBeenCalled();
+      expect(mockMainWindow.createMainWindow).not.toHaveBeenCalled();
     });
 
     it("restores an existing window on Dock activation without recreating services", async () => {

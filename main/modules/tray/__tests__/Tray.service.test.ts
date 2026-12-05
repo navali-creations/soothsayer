@@ -219,7 +219,9 @@ describe("TrayService", () => {
       service.createTray();
       expect(mockNativeImageCreateFromPath).toHaveBeenCalledTimes(1);
       expect(mockNativeImageCreateFromPath).toHaveBeenCalledWith(
-        expect.stringContaining("icon"),
+        expect.stringMatching(
+          /logo[\\/](?:windows[\\/]icon\.ico|macos[\\/]16x16\.png|linux[\\/]icons[\\/]32x32\.png)$/,
+        ),
       );
     });
   });

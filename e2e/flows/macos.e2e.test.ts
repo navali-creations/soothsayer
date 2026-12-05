@@ -47,6 +47,7 @@ test.describe("macOS integration", () => {
     page,
   }) => {
     await waitForHydration(page);
+    await page.evaluate(() => window.electron.overlay.show());
     const options = await app.evaluate(({ BrowserWindow }) => {
       const overlay = BrowserWindow.getAllWindows().find((window) =>
         window.webContents.getURL().includes("overlay.html"),
@@ -62,6 +63,7 @@ test.describe("macOS integration", () => {
       fullscreenable: false,
       alwaysOnTop: true,
     });
+    await page.evaluate(() => window.electron.overlay.hide());
   });
 
   test("shows Mac log setup instructions", async ({ page }, testInfo) => {

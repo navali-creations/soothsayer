@@ -307,9 +307,9 @@ class AppService {
   public emitActivate(mainWindow: MainWindowServiceType) {
     if (!mainWindow) return;
     this.app.on(AppChannel.Activate, async () => {
-      if (mainWindow.isDestroyed()) {
-        await mainWindow.createMainWindow();
-      } else {
+      // Initial activation may precede asynchronous startup. Startup owns
+      // creation; a Dock click only restores an existing (possibly hidden) window.
+      if (!mainWindow.isDestroyed()) {
         mainWindow.show();
       }
     });
