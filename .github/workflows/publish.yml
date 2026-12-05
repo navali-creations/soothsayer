@@ -316,9 +316,70 @@ jobs:
           path: out/make/**/*
           if-no-files-found: error
 
+  make-macos:
+    name: Build macOS (Apple Silicon)
+    needs: check-version
+    if: needs.check-version.outputs.should_publish == 'true'
+    runs-on: macos-15
+    timeout-minutes: 30
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v7
+      - name: Setup pnpm
+        uses: pnpm/action-setup@v6
+      - name: Setup Node.js
+        uses: actions/setup-node@v7
+        with:
+          node-version-file: .node-version
+          cache: pnpm
+      - name: Setup Rust
+        uses: dtolnay/rust-toolchain@683b588c487a69d01f6c6ddf40f036ff682cc2c8 # master
+        with:
+          toolchain: "1.99.1"
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile --ignore-scripts
+      - name: Rebuild build dependencies
+        run: pnpm rebuild electron esbuild macos-alias fs-xattr
+      - name: Create production configuration
+        shell: bash
+        env:
+          VITE_SUPABASE_URL: ${{ secrets.VITE_SUPABASE_URL }}
+          VITE_SUPABASE_PUBLISHABLE_KEY: ${{ secrets.VITE_SUPABASE_PUBLISHABLE_KEY }}
+          VITE_SUPABASE_ANON_KEY: ${{ secrets.VITE_SUPABASE_ANON_KEY }}
+          VITE_SENTRY_DSN: ${{ secrets.SENTRY_DSN }}
+        run: |
+          set -euo pipefail
+          case "$VITE_SUPABASE_PUBLISHABLE_KEY" in
+            sb_publishable_*) ;;
+            *) echo "::error::A Supabase publishable key is required"; exit 1 ;;
+          esac
+          printf 'VITE_SUPABASE_URL=%s\nVITE_SUPABASE_PUBLISHABLE_KEY=%s\nVITE_SUPABASE_ANON_KEY=%s\nVITE_SENTRY_DSN=%s\n' "$VITE_SUPABASE_URL" "$VITE_SUPABASE_PUBLISHABLE_KEY" "$VITE_SUPABASE_ANON_KEY" "$VITE_SENTRY_DSN" > .env
+      - name: Build Mac distributables
+        run: pnpm make --arch=arm64
+        env:
+          SENTRY_AUTH_TOKEN: ${{ secrets.SENTRY_AUTH_TOKEN }}
+      - name: Verify Mac distributables
+        shell: bash
+        run: |
+          set -euo pipefail
+          node scripts/assert-poe-process-helper-packaged.mjs
+          test -f out/make/dmg/arm64/Soothsayer-arm64.dmg
+          find out/make -name '*darwin-arm64*.zip' | grep -q .
+      - name: Upload Mac release artifacts
+        uses: actions/upload-artifact@v7
+        with:
+          name: distributables-macos-arm64
+          path: out/make/**/*
+          if-no-files-found: error
+
   release:
     name: Create GitHub Release
-    needs: [check-version, make]
+    needs: [check-version, make, make-macos]
+    if: >-
+      !cancelled() &&
+      needs.check-version.outputs.should_publish == 'true' &&
+      needs.make.result == 'success' &&
+      needs.make-macos.result == 'success'
     runs-on: ubuntu-latest
     timeout-minutes: 5
     outputs:
@@ -377,6 +438,7 @@ jobs:
 
           copy_alias "Soothsayer-*Setup.exe" "Soothsayer.Setup.exe"
           copy_alias "Soothsayer-*.AppImage" "Soothsayer.AppImage"
+          copy_alias "Soothsayer-arm64.dmg" "Soothsayer-macOS-arm64.dmg"
 
       - name: Create GitHub Release
         id: release

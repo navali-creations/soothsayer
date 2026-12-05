@@ -31,7 +31,7 @@ interface UpdateInfo {
   releaseNotes: string;
   publishedAt: string;
   downloadUrl: string | null;
-  /** When true, "install" opens the releases page instead of restarting (Linux). */
+  /** When true, "install" opens the releases page for a manual download. */
   manualDownload: boolean;
 }
 
@@ -59,7 +59,7 @@ class UpdaterService {
   private updateDownloaded = false;
   private initialized = false;
   private autoUpdaterConfigured = false;
-  private isLinux = process.platform === "linux";
+  private useManualUpdates = ["linux", "darwin"].includes(process.platform);
 
   static getInstance(): UpdaterService {
     if (!UpdaterService._instance) {
@@ -69,14 +69,13 @@ class UpdaterService {
   }
 
   /**
-   * Initialize the updater: configure autoUpdater feed (win32/darwin) or
-   * GitHub API polling (linux), wire events, register IPC handlers, and
+   * Initialize the updater: configure autoUpdater feed (Windows) or
+   * GitHub API polling (Linux/macOS), wire events, register IPC handlers, and
    * start periodic checks.
    *
    * On Windows, Electron's autoUpdater is powered by Squirrel.Windows which
    * handles atomic updates, rollback, shortcut management, and delta updates.
-   * On macOS it uses Squirrel.Mac.
-   * On Linux, autoUpdater is not supported — we poll the GitHub API for new
+   * On Linux and macOS we poll the GitHub API for new
    * releases and direct the user to the releases page to download manually.
    */
   public initialize(mainWindow: BrowserWindow): void {
@@ -90,9 +89,11 @@ class UpdaterService {
       return;
     }
 
-    if (this.isLinux) {
-      // Linux: use GitHub API polling (no autoUpdater support)
-      console.log("[Updater] Linux detected — using GitHub API version check");
+    if (this.useManualUpdates) {
+      // Linux and unsigned Mac releases cannot use Electron's autoUpdater.
+      console.log(
+        "[Updater] Using GitHub API version check and manual downloads",
+      );
       this.registerIpcHandlers();
       this.startPeriodicChecks();
       return;
@@ -236,7 +237,7 @@ class UpdaterService {
     // since we don't download anything.  We keep the handler so the renderer
     // API doesn't break.
     ipcMain.handle(UpdaterChannel.DownloadUpdate, async () => {
-      if (this.isLinux || this.updateDownloaded) {
+      if (this.useManualUpdates || this.updateDownloaded) {
         return { success: true };
       }
       // If an update is being downloaded, just acknowledge
@@ -289,9 +290,9 @@ class UpdaterService {
   /**
    * Trigger an update check.
    *
-   * - win32/darwin: calls autoUpdater.checkForUpdates() which auto-downloads
+   * - Windows: calls autoUpdater.checkForUpdates() which auto-downloads
    *   if an update is found.
-   * - linux: fetches the GitHub API to compare versions and notifies the
+   * - Linux/macOS: fetches the GitHub API to compare versions and notifies the
    *   renderer if a newer release exists.
    */
   public checkForUpdates(): UpdateInfo | null {
@@ -300,7 +301,7 @@ class UpdaterService {
       return null;
     }
 
-    if (this.isLinux) {
+    if (this.useManualUpdates) {
       this.checkForUpdatesViaGitHub();
       return this.lastUpdateInfo;
     }
@@ -328,13 +329,12 @@ class UpdaterService {
   /**
    * Apply the downloaded update.
    *
-   * - win32/darwin: calls autoUpdater.quitAndInstall() which quits the app,
+   * - Windows: calls autoUpdater.quitAndInstall() which quits the app,
    *   lets Squirrel swap files atomically, and relaunches.
-   * - linux: opens the GitHub Releases page in the default browser so the
-   *   user can download the new .deb/.rpm manually.
+   * - Linux/macOS: opens GitHub Releases for a manual download.
    */
   public installUpdate(): { success: boolean; error?: string } {
-    if (this.isLinux) {
+    if (this.useManualUpdates) {
       return this.openReleasePage();
     }
 

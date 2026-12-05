@@ -15,6 +15,8 @@ const {
   mockOverlaySetSize,
   mockOverlaySetBounds,
   mockOverlaySetAlwaysOnTop,
+  mockOverlaySetVisibleOnAllWorkspaces,
+  mockOverlaySetFullScreenable,
   mockOverlaySetSkipTaskbar,
   mockOverlaySetBackgroundColor,
   mockOverlaySetOpacity,
@@ -57,6 +59,8 @@ const {
   mockOverlaySetSize: vi.fn(),
   mockOverlaySetBounds: vi.fn(),
   mockOverlaySetAlwaysOnTop: vi.fn(),
+  mockOverlaySetVisibleOnAllWorkspaces: vi.fn(),
+  mockOverlaySetFullScreenable: vi.fn(),
   mockOverlaySetSkipTaskbar: vi.fn(),
   mockOverlaySetBackgroundColor: vi.fn(),
   mockOverlaySetOpacity: vi.fn(),
@@ -110,6 +114,8 @@ vi.mock("electron", () => {
     setSize = mockOverlaySetSize;
     setBounds = mockOverlaySetBounds;
     setAlwaysOnTop = mockOverlaySetAlwaysOnTop;
+    setVisibleOnAllWorkspaces = mockOverlaySetVisibleOnAllWorkspaces;
+    setFullScreenable = mockOverlaySetFullScreenable;
     setSkipTaskbar = mockOverlaySetSkipTaskbar;
     setBackgroundColor = mockOverlaySetBackgroundColor;
     setOpacity = mockOverlaySetOpacity;
@@ -903,6 +909,20 @@ describe("OverlayService", () => {
   // ─── createOverlay ───────────────────────────────────────────────────────
 
   describe("createOverlay", () => {
+    it("keeps the Mac overlay across Spaces and above fullscreen games", async () => {
+      Object.defineProperty(process, "platform", { value: "darwin" });
+      await service.createOverlay();
+      expect(mockOverlaySetVisibleOnAllWorkspaces).toHaveBeenCalledWith(true, {
+        visibleOnFullScreen: true,
+      });
+      expect(mockOverlaySetFullScreenable).toHaveBeenCalledWith(false);
+    });
+
+    it("does not apply Mac workspace behavior on Windows", async () => {
+      Object.defineProperty(process, "platform", { value: "win32" });
+      await service.createOverlay();
+      expect(mockOverlaySetVisibleOnAllWorkspaces).not.toHaveBeenCalled();
+    });
     it("returns without replacing an already-created overlay", async () => {
       await service.createOverlay();
       const firstWindow = service.getWindow();

@@ -5,8 +5,10 @@ import path from "node:path";
 import { FuseV1Options, FuseVersion } from "@electron/fuses";
 import { MakerBase, type MakerOptions } from "@electron-forge/maker-base";
 import { MakerDeb } from "@electron-forge/maker-deb";
+import { MakerDMG } from "@electron-forge/maker-dmg";
 import { MakerRpm } from "@electron-forge/maker-rpm";
 import { MakerSquirrel } from "@electron-forge/maker-squirrel";
+import { MakerZIP } from "@electron-forge/maker-zip";
 import { AutoUnpackNativesPlugin } from "@electron-forge/plugin-auto-unpack-natives";
 import { FusesPlugin } from "@electron-forge/plugin-fuses";
 import { VitePlugin } from "@electron-forge/plugin-vite";
@@ -24,8 +26,9 @@ const helperManifest = JSON.parse(
   ),
 ) as { resourceDirectory: string };
 const poeProcessHelperResource = `./helpers/bin/${helperManifest.resourceDirectory}`;
-const supportsPoeProcessHelper =
-  process.platform === "win32" || process.platform === "linux";
+const supportsPoeProcessHelper = ["win32", "linux", "darwin"].includes(
+  process.platform,
+);
 
 function buildPoeProcessHelper(): void {
   const scriptPath = path.resolve(
@@ -102,12 +105,37 @@ if (process.platform === "linux") {
   );
 }
 
+if (process.platform === "darwin") {
+  makers.push(
+    new MakerDMG({ name: "Soothsayer-arm64", format: "ULFO" }),
+    new MakerZIP({}, ["darwin"]),
+  );
+}
+
 const config: ForgeConfig = {
   packagerConfig: {
     asar: true,
     prune: true,
     executableName: "soothsayer",
-    icon: path.resolve(__dirname, "renderer/assets/logo/windows/icon"),
+    icon: path.resolve(
+      __dirname,
+      process.platform === "darwin"
+        ? "renderer/assets/logo/macos/icon.icns"
+        : "renderer/assets/logo/windows/icon",
+    ),
+    appBundleId: "com.navali.soothsayer",
+    appCategoryType: "public.app-category.games",
+    protocols: [{ name: "Soothsayer", schemes: ["soothsayer"] }],
+    ...(process.platform === "darwin"
+      ? {
+          osxSign: {
+            // Apple Silicon requires a local signature; this needs no Apple account.
+            identity: "-",
+            identityValidation: false,
+            preAutoEntitlements: false,
+          },
+        }
+      : {}),
     extraResource: [
       "./renderer/assets/logo",
       "./.forge-staging/poe1",
@@ -136,6 +164,18 @@ const config: ForgeConfig = {
     ignoreModules: ["better-sqlite3"],
   },
   hooks: {
+    prePackage: async (_forgeConfig, platform, arch) => {
+      if (
+        platform === "darwin" &&
+        (arch !== "arm64" ||
+          process.platform !== "darwin" ||
+          process.arch !== "arm64")
+      ) {
+        throw new Error(
+          "macOS builds require an Apple Silicon Mac and --arch=arm64",
+        );
+      }
+    },
     packageAfterCopy: async (
       _forgeConfig,
       buildPath,

@@ -1,3 +1,4 @@
+#[cfg(any(not(target_os = "macos"), test))]
 pub(crate) const POE_PROCESS_NAMES: [&str; 3] = [
     "PathOfExileSteam.exe",
     "PathOfExile.exe",
@@ -6,7 +7,9 @@ pub(crate) const POE_PROCESS_NAMES: [&str; 3] = [
 pub(crate) const POE1_WINDOW_TITLE: &str = "Path of Exile";
 pub(crate) const POE2_WINDOW_TITLE: &str = "Path of Exile 2";
 
+#[cfg(any(not(target_os = "macos"), test))]
 const POE1_WINDOW_TITLE_NORMALIZED: &str = "path of exile";
+#[cfg(any(not(target_os = "macos"), test))]
 const POE2_WINDOW_TITLE_NORMALIZED: &str = "path of exile 2";
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -34,6 +37,7 @@ pub(crate) struct PoeProcess {
     pub(crate) game: Option<PoeGame>,
 }
 
+#[cfg(any(not(target_os = "macos"), test))]
 pub(crate) fn canonical_poe_process_name(process_name: &str) -> Option<&'static str> {
     POE_PROCESS_NAMES
         .iter()
@@ -41,14 +45,17 @@ pub(crate) fn canonical_poe_process_name(process_name: &str) -> Option<&'static 
         .find(|candidate| candidate.eq_ignore_ascii_case(process_name))
 }
 
+#[cfg(any(not(target_os = "macos"), test))]
 pub(crate) fn detect_poe_game_from_window_title(value: &str) -> Option<PoeGame> {
     detect_exact_poe_window_title(&normalize_window_title(value))
 }
 
+#[cfg(any(not(target_os = "macos"), test))]
 pub(crate) fn is_known_poe_window_title_length(length: usize) -> bool {
     length == POE1_WINDOW_TITLE.len() || length == POE2_WINDOW_TITLE.len()
 }
 
+#[cfg(any(not(target_os = "macos"), test))]
 fn detect_exact_poe_window_title(value: &str) -> Option<PoeGame> {
     match value {
         POE2_WINDOW_TITLE_NORMALIZED => Some(PoeGame::Poe2),
@@ -57,6 +64,7 @@ fn detect_exact_poe_window_title(value: &str) -> Option<PoeGame> {
     }
 }
 
+#[cfg(any(not(target_os = "macos"), test))]
 fn normalize_window_title(value: &str) -> String {
     value
         .split_whitespace()

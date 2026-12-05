@@ -48,41 +48,64 @@ const SetupClientPathStep = () => {
         uses the client log to track your divination card drops.
       </p>
 
-      <div className="mb-3 p-2 bg-base-100 border border-base-content/10 rounded-lg text-xs space-y-1">
-        <p className="text-base-content/70 font-medium">Typical locations:</p>
-        <p>
-          <span className="text-base-content/40">Steam:</span>{" "}
-          <code className="bg-base-300 px-1 py-0.5 rounded text-base-content/60">
-            C:\Program Files (x86)\Steam\steamapps\common\Path of Exile
-            {hasBoth && <span className="text-primary font-medium"> (2)</span>}
-            {!hasBoth && hasPoe2 && " 2"}
-            \logs\Client.txt
-          </code>
-        </p>
-        <p>
-          <span className="text-base-content/40">Standalone:</span>{" "}
-          <code className="bg-base-300 px-1 py-0.5 rounded text-base-content/60">
-            C:\Program Files (x86)\Grinding Gear Games\Path of Exile
-            {hasBoth && <span className="text-primary font-medium"> (2)</span>}
-            {!hasBoth && hasPoe2 && " 2"}
-            \logs\Client.txt
-          </code>
-        </p>
-        <p>
-          <span className="text-base-content/40">Kakao Games:</span>{" "}
-          <code className="bg-base-300 px-1 py-0.5 rounded text-base-content/60">
-            ...\Path of Exile
-            {hasBoth && <span className="text-primary font-medium"> (2)</span>}
-            {!hasBoth && hasPoe2 && " 2"}
-            \logs\KakaoClient.txt
-          </code>
-        </p>
-        {hasBoth && (
-          <p className="text-base-content/40 italic mt-1">
-            (2) = Path of Exile 2 folder
+      {window.electron.platform === "darwin" ? (
+        <div className="mb-3 p-2 bg-base-100 border border-base-content/10 rounded-lg text-xs space-y-1">
+          <p className="text-base-content/70 font-medium">
+            Finding your Mac client log:
           </p>
-        )}
-      </div>
+          <p>
+            In Steam, open the game&apos;s Manage menu and choose Browse local
+            files. Find the logs folder and select Client.txt.
+          </p>
+          <p>
+            For the standalone client, select Client.txt from the game&apos;s
+            logs folder. You can press Command+Shift+G in the file picker to
+            enter a folder path, including hidden Library folders.
+          </p>
+        </div>
+      ) : (
+        <div className="mb-3 p-2 bg-base-100 border border-base-content/10 rounded-lg text-xs space-y-1">
+          <p className="text-base-content/70 font-medium">Typical locations:</p>
+          <p>
+            <span className="text-base-content/40">Steam:</span>{" "}
+            <code className="bg-base-300 px-1 py-0.5 rounded text-base-content/60">
+              C:\Program Files (x86)\Steam\steamapps\common\Path of Exile
+              {hasBoth && (
+                <span className="text-primary font-medium"> (2)</span>
+              )}
+              {!hasBoth && hasPoe2 && " 2"}
+              \logs\Client.txt
+            </code>
+          </p>
+          <p>
+            <span className="text-base-content/40">Standalone:</span>{" "}
+            <code className="bg-base-300 px-1 py-0.5 rounded text-base-content/60">
+              C:\Program Files (x86)\Grinding Gear Games\Path of Exile
+              {hasBoth && (
+                <span className="text-primary font-medium"> (2)</span>
+              )}
+              {!hasBoth && hasPoe2 && " 2"}
+              \logs\Client.txt
+            </code>
+          </p>
+          <p>
+            <span className="text-base-content/40">Kakao Games:</span>{" "}
+            <code className="bg-base-300 px-1 py-0.5 rounded text-base-content/60">
+              ...\Path of Exile
+              {hasBoth && (
+                <span className="text-primary font-medium"> (2)</span>
+              )}
+              {!hasBoth && hasPoe2 && " 2"}
+              \logs\KakaoClient.txt
+            </code>
+          </p>
+          {hasBoth && (
+            <p className="text-base-content/40 italic mt-1">
+              (2) = Path of Exile 2 folder
+            </p>
+          )}
+        </div>
+      )}
 
       {hasPoe1 && (
         <SetupClientPathSelector

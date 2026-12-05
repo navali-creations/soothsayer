@@ -24,7 +24,7 @@ function resolvePoeProcessHelperPath(
   options: ResolvePoeProcessHelperPathOptions = {},
 ): string | null {
   const platform = options.platform ?? process.platform;
-  if (platform !== "win32" && platform !== "linux") {
+  if (!["win32", "linux", "darwin"].includes(platform)) {
     return null;
   }
 

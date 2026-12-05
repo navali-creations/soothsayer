@@ -30,6 +30,7 @@ import type { UpdaterAPI } from "../main/modules/updater/Updater.api";
 declare global {
   interface Window {
     electron: {
+      readonly platform: NodeJS.Platform;
       selectFile: (options: OpenDialogOptions) => Promise<string | undefined>;
       banners: typeof BannersAPI;
       communityUpload: typeof CommunityUploadAPI;

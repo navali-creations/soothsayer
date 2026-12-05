@@ -9,8 +9,9 @@ import {
 describe("resolvePoeProcessHelperPath", () => {
   it("defaults to the current process platform", () => {
     const configuredPath = "/custom/helper";
-    const isSupportedPlatform =
-      process.platform === "win32" || process.platform === "linux";
+    const isSupportedPlatform = ["win32", "linux", "darwin"].includes(
+      process.platform,
+    );
 
     expect(
       resolvePoeProcessHelperPath({
@@ -69,9 +70,23 @@ describe("resolvePoeProcessHelperPath", () => {
       resolvePoeProcessHelperPath({
         env: { SOOTHSAYER_POE_PROCESS_HELPER_PATH: "/custom/helper" },
         pathExists: () => true,
-        platform: "darwin",
+        platform: "freebsd",
       }),
     ).toBeNull();
+  });
+
+  it("resolves the Mac helper in the app bundle and ignores development overrides", () => {
+    const resourcesPath = "/Applications/Soothsayer.app/Contents/Resources";
+    const expected = `${resourcesPath}/poe-process-helper/${LINUX_HELPER_EXECUTABLE_NAME}`;
+    expect(
+      resolvePoeProcessHelperPath({
+        env: { SOOTHSAYER_POE_PROCESS_HELPER_PATH: "/tmp/untrusted-helper" },
+        isPackaged: true,
+        pathExists: (candidate) => candidate === expected,
+        platform: "darwin",
+        resourcesPath,
+      }),
+    ).toBe(expected);
   });
 
   it("returns null when no candidate exists", () => {

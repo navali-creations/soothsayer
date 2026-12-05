@@ -42,6 +42,7 @@ const {
   mockAssertTrustedSender,
   MockIpcValidationError,
   mockAppServiceIsQuitting,
+  mockAppServiceQuit,
   mockScreenGetAllDisplays,
   mockSupabaseIsConfigured,
   mockClientLogOn,
@@ -59,6 +60,7 @@ const {
   }
 
   return {
+    mockAppServiceQuit: vi.fn(),
     mockIpcHandle: vi.fn(),
     mockAppPerformanceInitialize: vi.fn().mockResolvedValue(undefined),
     mockAppPerformanceRecordOverlayMarker: vi.fn(),
@@ -220,6 +222,7 @@ vi.mock("~/main/modules/app", () => ({
         mockAppServiceIsQuitting.value = val;
       },
       emitOpenUrl: vi.fn(),
+      quit: mockAppServiceQuit,
     })),
   },
 }));
@@ -962,6 +965,17 @@ describe("MainWindowService", () => {
       ipcHandlerCalls = captureIpcHandlers();
     });
 
+    it("lets Mac users browse inside app bundles when selecting a log", async () => {
+      Object.defineProperty(process, "platform", { value: "darwin" });
+      await getIpcHandler("select-file", ipcHandlerCalls)({}, {});
+      expect(mockDialogShowOpenDialog).toHaveBeenCalledWith(
+        expect.anything(),
+        expect.objectContaining({
+          properties: ["openFile", "treatPackageAsDirectory"],
+        }),
+      );
+    });
+
     it("should validate options before showing the dialog", async () => {
       const handler = getIpcHandler("select-file", ipcHandlerCalls);
       const options = {
@@ -1039,6 +1053,33 @@ describe("MainWindowService", () => {
   });
 
   // ─── Security: will-navigate ─────────────────────────────────────────────
+
+  describe("Mac exit behavior", () => {
+    it("quits the app when the user chooses exit via the custom close button", async () => {
+      Object.defineProperty(process, "platform", { value: "darwin" });
+      await service.createMainWindow();
+      mockSettingsGet.mockResolvedValue("exit");
+      await getIpcHandler("main-window:close")();
+      expect(mockAppServiceQuit).toHaveBeenCalledOnce();
+    });
+
+    it("keeps the app running when the user chooses hide", async () => {
+      Object.defineProperty(process, "platform", { value: "darwin" });
+      await service.createMainWindow();
+      mockSettingsGet.mockResolvedValue("minimize");
+      await getIpcHandler("main-window:close")();
+      expect(mockBrowserWindowHide).toHaveBeenCalledOnce();
+      expect(mockAppServiceQuit).not.toHaveBeenCalled();
+    });
+
+    it("quits after a native close when the exit preference is set", async () => {
+      Object.defineProperty(process, "platform", { value: "darwin" });
+      await service.createMainWindow();
+      mockSettingsGet.mockResolvedValue("exit");
+      await getWindowOnHandler("close")({ preventDefault: vi.fn() });
+      expect(mockAppServiceQuit).toHaveBeenCalledOnce();
+    });
+  });
 
   describe("Security: will-navigate", () => {
     beforeEach(async () => {

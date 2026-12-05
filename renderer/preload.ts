@@ -27,6 +27,7 @@ import { StorageAPI } from "~/main/modules/storage/Storage.api";
 import { UpdaterAPI } from "~/main/modules/updater/Updater.api";
 
 contextBridge.exposeInMainWorld("electron", {
+  platform: process.platform,
   selectFile: (options: OpenDialogOptions) =>
     ipcRenderer.invoke("select-file", options),
 

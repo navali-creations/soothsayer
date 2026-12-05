@@ -272,7 +272,6 @@ class MainWindowService {
 
     // 8b. GGG OAuth (depends on nothing — registers IPC handlers + deep link route)
     GggAuthService.getInstance();
-    AppService.getInstance().emitOpenUrl();
     console.log("[Init] ✓ GGG Auth");
 
     // 9. Analytics (depends on database)
@@ -418,7 +417,10 @@ class MainWindowService {
         const result = await dialog.showOpenDialog(this.mainWindow, {
           title: validated.title,
           filters: validated.filters,
-          properties: validated.properties,
+          properties:
+            process.platform === "darwin"
+              ? [...validated.properties, "treatPackageAsDirectory"]
+              : validated.properties,
         });
 
         // Return the first selected file path, or undefined if cancelled
@@ -466,6 +468,7 @@ class MainWindowService {
         OverlayService.getInstance().destroy();
         AppService.getInstance().isQuitting = true;
         this.mainWindow?.close?.();
+        if (process.platform === "darwin") AppService.getInstance().quit();
       }
 
       if (shouldAppHideBasedOnUserPreference) {
@@ -494,6 +497,7 @@ class MainWindowService {
         OverlayService.getInstance().destroy();
         AppService.getInstance().isQuitting = true;
         this.mainWindow?.close?.();
+        if (process.platform === "darwin") AppService.getInstance().quit();
       }
 
       if (shouldAppHideBasedOnUserPreference) {

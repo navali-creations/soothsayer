@@ -167,6 +167,36 @@ describe("UpdaterService", () => {
 
   // ─── Singleton ──────────────────────────────────────────────────────────
 
+  describe("unsigned Mac updates", () => {
+    it("checks GitHub and opens a manual download without starting Squirrel", async () => {
+      Object.defineProperty(process, "platform", { value: "darwin" });
+      mockElectronApp.isPackaged = true;
+      resetSingleton(UpdaterService);
+      service = UpdaterService.getInstance();
+      service.initialize(createMockBrowserWindow());
+      mockFetch.mockResolvedValueOnce({
+        ok: true,
+        json: vi.fn().mockResolvedValue(SAMPLE_GITHUB_RELEASE),
+      });
+      service.checkForUpdates();
+      await vi.advanceTimersByTimeAsync(0);
+      expect(mockWebContentsSend).toHaveBeenCalledWith(
+        UpdaterChannel.OnUpdateAvailable,
+        expect.objectContaining({
+          manualDownload: true,
+          latestVersion: "2.0.0",
+        }),
+      );
+      expect(service.installUpdate()).toEqual({ success: true });
+      expect(mockShellOpenExternal).toHaveBeenCalledWith(
+        SAMPLE_GITHUB_RELEASE.html_url,
+      );
+      expect(mockAutoUpdaterSetFeedURL).not.toHaveBeenCalled();
+      expect(mockAutoUpdaterCheckForUpdates).not.toHaveBeenCalled();
+      expect(mockAutoUpdaterQuitAndInstall).not.toHaveBeenCalled();
+    });
+  });
+
   describe("singleton", () => {
     it("should return the same instance on repeated calls", () => {
       const instance1 = UpdaterService.getInstance();
@@ -278,7 +308,7 @@ describe("UpdaterService", () => {
       expect(mockAutoUpdaterCheckForUpdates).not.toHaveBeenCalled();
     });
 
-    it("should set feed URL and wire events when packaged on darwin", () => {
+    it("uses manual updates when packaged on darwin", () => {
       mockElectronApp.isPackaged = true;
       Object.defineProperty(process, "platform", {
         value: "darwin",
@@ -292,8 +322,8 @@ describe("UpdaterService", () => {
       const mockWindow = createMockBrowserWindow();
       service.initialize(mockWindow);
 
-      expect(mockAutoUpdaterSetFeedURL).toHaveBeenCalledTimes(1);
-      expect(mockAutoUpdaterOn).toHaveBeenCalled();
+      expect(mockAutoUpdaterSetFeedURL).not.toHaveBeenCalled();
+      expect(mockAutoUpdaterOn).not.toHaveBeenCalled();
     });
 
     it("should use GitHub API polling on Linux instead of autoUpdater", () => {

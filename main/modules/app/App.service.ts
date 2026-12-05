@@ -42,6 +42,7 @@ class AppService {
     AppPerformanceService.getInstance();
   private shutdownCleanupComplete = false;
   private shutdownCleanupPromise: Promise<void> | null = null;
+  private openUrlRegistered = false;
   private static _instance: AppService;
 
   static getInstance() {
@@ -138,6 +139,8 @@ class AppService {
    * through `second-instance` command-line args.
    */
   public emitOpenUrl() {
+    if (this.openUrlRegistered) return;
+    this.openUrlRegistered = true;
     this.app.on(AppChannel.OpenUrl, (event, url) => {
       event.preventDefault();
       this.handleDeepLink(url);
@@ -149,7 +152,7 @@ class AppService {
    * Currently only `soothsayer://oauth/callback` is supported.
    */
   private handleDeepLink(url: string): void {
-    console.log("[App] Deep link received:", url);
+    console.log("[App] Deep link received");
 
     try {
       const parsed = new URL(url);
@@ -161,10 +164,10 @@ class AppService {
       ) {
         GggAuthService.getInstance().handleCallback(url);
       } else {
-        console.warn("[App] Unrecognised deep link path:", url);
+        console.warn("[App] Unrecognised deep link path");
       }
-    } catch (error) {
-      console.error("[App] Failed to parse deep link URL:", url, error);
+    } catch {
+      console.error("[App] Failed to parse deep link URL");
     }
   }
 
@@ -304,7 +307,11 @@ class AppService {
   public emitActivate(mainWindow: MainWindowServiceType) {
     if (!mainWindow) return;
     this.app.on(AppChannel.Activate, async () => {
-      await mainWindow.createMainWindow();
+      // Initial activation may precede asynchronous startup. Startup owns
+      // creation; a Dock click only restores an existing (possibly hidden) window.
+      if (!mainWindow.isDestroyed()) {
+        mainWindow.show();
+      }
     });
   }
 

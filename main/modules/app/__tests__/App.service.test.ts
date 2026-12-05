@@ -973,9 +973,10 @@ describe("AppService", () => {
       );
     });
 
-    it("should call createMainWindow on activate", async () => {
+    it("does not start a second initialization when activation precedes window creation", async () => {
       const mockMainWindow = {
         createMainWindow: vi.fn(),
+        isDestroyed: vi.fn(() => true),
       };
 
       mockAppOn.mockClear();
@@ -984,7 +985,19 @@ describe("AppService", () => {
       const handler = getAppEventHandler(AppChannel.Activate);
       await handler();
 
-      expect(mockMainWindow.createMainWindow).toHaveBeenCalled();
+      expect(mockMainWindow.createMainWindow).not.toHaveBeenCalled();
+    });
+
+    it("restores an existing window on Dock activation without recreating services", async () => {
+      const mainWindow = {
+        isDestroyed: vi.fn(() => false),
+        show: vi.fn(),
+        createMainWindow: vi.fn(),
+      };
+      service.emitActivate(mainWindow as any);
+      await getAppEventHandler(AppChannel.Activate)();
+      expect(mainWindow.show).toHaveBeenCalledOnce();
+      expect(mainWindow.createMainWindow).not.toHaveBeenCalled();
     });
 
     it("should return early when mainWindow is null", () => {
@@ -1135,6 +1148,14 @@ describe("AppService", () => {
   // ─── emitOpenUrl ───────────────────────────────────────────────────────
 
   describe("emitOpenUrl", () => {
+    it("registers the callback once when startup calls it repeatedly", () => {
+      mockAppOn.mockClear();
+      service.emitOpenUrl();
+      service.emitOpenUrl();
+      expect(
+        mockAppOn.mock.calls.filter(([name]) => name === AppChannel.OpenUrl),
+      ).toHaveLength(1);
+    });
     it("should register an open-url event handler", () => {
       mockAppOn.mockClear();
       service.emitOpenUrl();
@@ -1201,10 +1222,7 @@ describe("AppService", () => {
       fireOpenUrl("soothsayer://unknown/path");
 
       expect(mockGggHandleCallback).not.toHaveBeenCalled();
-      expect(warnSpy).toHaveBeenCalledWith(
-        "[App] Unrecognised deep link path:",
-        "soothsayer://unknown/path",
-      );
+      expect(warnSpy).toHaveBeenCalledWith("[App] Unrecognised deep link path");
 
       warnSpy.mockRestore();
     });
@@ -1216,9 +1234,7 @@ describe("AppService", () => {
 
       expect(mockGggHandleCallback).not.toHaveBeenCalled();
       expect(errorSpy).toHaveBeenCalledWith(
-        "[App] Failed to parse deep link URL:",
-        "not-a-valid-url",
-        expect.any(Error),
+        "[App] Failed to parse deep link URL",
       );
 
       errorSpy.mockRestore();
