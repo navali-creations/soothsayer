@@ -426,7 +426,7 @@ jobs:
       - name: Install dependencies
         run: pnpm install --frozen-lockfile --ignore-scripts
       - name: Rebuild build dependencies
-        run: pnpm rebuild electron esbuild macos-alias
+        run: pnpm rebuild electron esbuild macos-alias fs-xattr
       - name: Test main process
         run: pnpm test:main --maxWorkers=2
       - name: Test renderer
