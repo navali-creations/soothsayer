@@ -429,8 +429,6 @@ jobs:
         run: pnpm rebuild electron esbuild macos-alias fs-xattr
       - name: Test main process
         run: pnpm test:main --maxWorkers=2
-      - name: Test renderer
-        run: pnpm test:renderer --maxWorkers=2
       - name: Build Apple Silicon distributables
         run: pnpm make --arch=arm64
       - name: Verify packaged process helper
@@ -440,6 +438,12 @@ jobs:
           find out/make -name '*darwin-arm64*.zip' | grep -q .
           file out/Soothsayer-darwin-arm64/Soothsayer.app/Contents/MacOS/soothsayer | grep -q arm64
           out/Soothsayer-darwin-arm64/Soothsayer.app/Contents/Resources/poe-process-helper/soothsayer-poe-process-helper --once | node scripts/validate-poe-process-helper-payload.mjs
+      - name: Upload experimental Mac builds
+        uses: actions/upload-artifact@v7
+        with:
+          name: macos-arm64-unsigned
+          path: out/make/**/*
+          if-no-files-found: error
       - name: Smoke test packaged Mac app
         shell: bash
         run: |
@@ -448,7 +452,7 @@ jobs:
           LOG="$RUNNER_TEMP/soothsayer-smoke.log"
           out/Soothsayer-darwin-arm64/Soothsayer.app/Contents/MacOS/soothsayer --user-data-dir="$PROFILE" >"$LOG" 2>&1 &
           APP_PID=$!
-          trap 'kill "$APP_PID" 2>/dev/null || true; wait "$APP_PID" 2>/dev/null || true' EXIT
+          trap 'kill -KILL "$APP_PID" 2>/dev/null || true; wait "$APP_PID" 2>/dev/null || true' EXIT
           for attempt in {1..60}; do
             if grep -Fq '[Init] Main window created and ready' "$LOG"; then
               cat "$LOG"
@@ -468,12 +472,8 @@ jobs:
         run: node scripts/build-e2e.mjs
       - name: Test Mac app flows
         run: pnpm test:e2e:run --workers=1 e2e/flows/smoke.e2e.test.ts e2e/flows/macos.e2e.test.ts e2e/flows/app-shutdown.e2e.test.ts e2e/flows/overlay.e2e.test.ts
-      - name: Upload experimental Mac builds
-        uses: actions/upload-artifact@v7
-        with:
-          name: macos-arm64-unsigned
-          path: out/make/**/*
-          if-no-files-found: error
+      - name: Test renderer
+        run: pnpm test:renderer --maxWorkers=2
       - name: Upload Mac UI test results
         if: always()
         uses: actions/upload-artifact@v7
