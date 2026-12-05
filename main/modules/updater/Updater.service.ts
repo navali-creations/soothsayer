@@ -31,7 +31,7 @@ interface UpdateInfo {
   releaseNotes: string;
   publishedAt: string;
   downloadUrl: string | null;
-  /** When true, "install" opens the releases page instead of restarting (Linux). */
+  /** When true, "install" opens the releases page for a manual download. */
   manualDownload: boolean;
 }
 
@@ -59,7 +59,10 @@ class UpdaterService {
   private updateDownloaded = false;
   private initialized = false;
   private autoUpdaterConfigured = false;
-  private isLinux = process.platform === "linux";
+  private useManualUpdates =
+    process.platform === "linux" ||
+    (process.platform === "darwin" &&
+      import.meta.env.VITE_MAC_SIGNED !== "true");
 
   static getInstance(): UpdaterService {
     if (!UpdaterService._instance) {
@@ -90,9 +93,11 @@ class UpdaterService {
       return;
     }
 
-    if (this.isLinux) {
-      // Linux: use GitHub API polling (no autoUpdater support)
-      console.log("[Updater] Linux detected — using GitHub API version check");
+    if (this.useManualUpdates) {
+      // Linux and unsigned Mac releases cannot use Electron's autoUpdater.
+      console.log(
+        "[Updater] Using GitHub API version check and manual downloads",
+      );
       this.registerIpcHandlers();
       this.startPeriodicChecks();
       return;
@@ -236,7 +241,7 @@ class UpdaterService {
     // since we don't download anything.  We keep the handler so the renderer
     // API doesn't break.
     ipcMain.handle(UpdaterChannel.DownloadUpdate, async () => {
-      if (this.isLinux || this.updateDownloaded) {
+      if (this.useManualUpdates || this.updateDownloaded) {
         return { success: true };
       }
       // If an update is being downloaded, just acknowledge
@@ -300,7 +305,7 @@ class UpdaterService {
       return null;
     }
 
-    if (this.isLinux) {
+    if (this.useManualUpdates) {
       this.checkForUpdatesViaGitHub();
       return this.lastUpdateInfo;
     }
@@ -334,7 +339,7 @@ class UpdaterService {
    *   user can download the new .deb/.rpm manually.
    */
   public installUpdate(): { success: boolean; error?: string } {
-    if (this.isLinux) {
+    if (this.useManualUpdates) {
       return this.openReleasePage();
     }
 

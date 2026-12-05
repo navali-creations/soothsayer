@@ -308,6 +308,15 @@ describe("SetupClientPathStep", () => {
   // ── Typical paths info box ─────────────────────────────────────────────
 
   describe("typical paths info box", () => {
+    it("shows Mac instructions instead of Windows install paths", () => {
+      window.electron = { ...window.electron, platform: "darwin" };
+      renderWithProviders(<SetupClientPathStep />);
+      expect(
+        screen.getByText("Finding your Mac client log:"),
+      ).toBeInTheDocument();
+      expect(screen.getByText(/Command\+Shift\+G/)).toBeInTheDocument();
+      expect(screen.queryByText(/C:\\Program Files/)).not.toBeInTheDocument();
+    });
     it("shows typical paths info box", () => {
       renderWithProviders(<SetupClientPathStep />);
 

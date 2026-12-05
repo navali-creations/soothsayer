@@ -1537,9 +1537,9 @@ describe("PoeProcessWatcher", () => {
     watcher.stop();
   });
 
-  it("marks the watcher unavailable outside Windows and Linux", async () => {
+  it("marks the watcher unavailable on unsupported platforms", async () => {
     const watcher = new PoeProcessWatcher({
-      platform: "darwin",
+      platform: "freebsd",
     });
 
     watcher.start();
@@ -1565,6 +1565,40 @@ describe("PoeProcessWatcher", () => {
 
     expect(spawnProcess).toHaveBeenCalledOnce();
     expect(watcher.pollSnapshot().status).toBe("watching");
+    watcher.stop();
+  });
+
+  it("accepts native Mac client state from the bundled helper", () => {
+    const child = new FakeWatcherChild();
+    const spawnProcess = createSpawnMock(child);
+    const watcher = new PoeProcessWatcher({
+      helperPath:
+        "/Applications/Soothsayer.app/Contents/Resources/poe-process-helper/soothsayer-poe-process-helper",
+      platform: "darwin",
+      spawnProcess,
+    });
+    watcher.start();
+    writeRunningHelperState(child, [
+      {
+        game: "poe1",
+        pid: 123,
+        processName: "PathOfExileClient",
+        windowTitle: "Path of Exile",
+      },
+    ]);
+    expect(spawnProcess).toHaveBeenCalledOnce();
+    expect(watcher.pollSnapshot().status).toBe("watching");
+    expectProcessStateForGame(watcher, "poe1", {
+      game: "poe1",
+      isRunning: true,
+      processName: "PathOfExileClient",
+    });
+    writeStoppedHelperState(child);
+    expectProcessStateForGame(watcher, "poe1", {
+      game: "poe1",
+      isRunning: false,
+      processName: "",
+    });
     watcher.stop();
   });
 });

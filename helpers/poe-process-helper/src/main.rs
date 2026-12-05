@@ -5,6 +5,8 @@
 
 #[cfg(any(target_os = "linux", test))]
 mod linux_process;
+#[cfg(any(target_os = "macos", test))]
+mod macos_process;
 mod platform;
 mod poe_process;
 mod protocol;

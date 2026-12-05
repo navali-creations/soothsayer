@@ -162,10 +162,42 @@ describe("UpdaterService", () => {
     });
 
     vi.restoreAllMocks();
+    vi.unstubAllEnvs();
     vi.useRealTimers();
   });
 
   // ─── Singleton ──────────────────────────────────────────────────────────
+
+  describe("unsigned Mac updates", () => {
+    it("checks GitHub and opens a manual download without starting Squirrel", async () => {
+      Object.defineProperty(process, "platform", { value: "darwin" });
+      vi.stubEnv("VITE_MAC_SIGNED", "false");
+      mockElectronApp.isPackaged = true;
+      resetSingleton(UpdaterService);
+      service = UpdaterService.getInstance();
+      service.initialize(createMockBrowserWindow());
+      mockFetch.mockResolvedValueOnce({
+        ok: true,
+        json: vi.fn().mockResolvedValue(SAMPLE_GITHUB_RELEASE),
+      });
+      service.checkForUpdates();
+      await vi.advanceTimersByTimeAsync(0);
+      expect(mockWebContentsSend).toHaveBeenCalledWith(
+        UpdaterChannel.OnUpdateAvailable,
+        expect.objectContaining({
+          manualDownload: true,
+          latestVersion: "2.0.0",
+        }),
+      );
+      expect(service.installUpdate()).toEqual({ success: true });
+      expect(mockShellOpenExternal).toHaveBeenCalledWith(
+        SAMPLE_GITHUB_RELEASE.html_url,
+      );
+      expect(mockAutoUpdaterSetFeedURL).not.toHaveBeenCalled();
+      expect(mockAutoUpdaterCheckForUpdates).not.toHaveBeenCalled();
+      expect(mockAutoUpdaterQuitAndInstall).not.toHaveBeenCalled();
+    });
+  });
 
   describe("singleton", () => {
     it("should return the same instance on repeated calls", () => {
@@ -279,6 +311,7 @@ describe("UpdaterService", () => {
     });
 
     it("should set feed URL and wire events when packaged on darwin", () => {
+      vi.stubEnv("VITE_MAC_SIGNED", "true");
       mockElectronApp.isPackaged = true;
       Object.defineProperty(process, "platform", {
         value: "darwin",

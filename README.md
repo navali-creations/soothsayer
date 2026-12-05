@@ -13,12 +13,17 @@ Path of Exile 2 support is ready and waiting for when stacked decks become avail
 | system | extension |
 | -- | -- |
 | Windows | `Soothsayer-x.y.z.Setup.exe` |
+| macOS (Apple Silicon, M1+) | `Soothsayer-macOS-arm64.dmg` |
 | Linux | `Soothsayer-x.y.z-x64.AppImage` |
 | Linux | `soothsayer_x.y.z_amd64.deb` |
 | Linux | `soothsayer-*.rpm` |
 
 > [!NOTE]
 > For Linux users: the AppImage build is the easiest portable option. On Ubuntu 22.04 install libfuse2; on Ubuntu 24.04+ install libfuse2t64 before launching it.
+
+Mac builds target Apple Silicon on macOS 13 or later. Installation, first-launch
+security prompts, manual updates, and optional signing are covered in the
+[macOS guide](docs/macos.md).
 
 ---
 
@@ -35,12 +40,13 @@ https://github.com/user-attachments/assets/63e95f2b-f4e1-43e2-8e26-68d357928a51
 
 ## Requirements
 
-- Windows or Linux
+- Windows, Linux, or macOS 13+ on Apple Silicon (M1 and newer)
 - Node.js 24.22.1 (pinned in `.node-version`)
 - pnpm >= 12
 - docker
 - [Rustup](https://rustup.rs/) (the repository pins the Rust toolchain)
 - Windows only: Visual Studio Build Tools with the **Desktop development with C++** workload
+- macOS only: Xcode Command Line Tools
 
 ## Development
 

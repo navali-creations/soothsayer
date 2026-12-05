@@ -82,7 +82,7 @@ async function bootstrap(): Promise<void> {
     return;
   }
 
-  await initializeSentry();
+  const sentryInitialization = initializeSentry();
 
   // Initialize diagnostic logging as early as possible so all subsequent
   // console.log/warn/error calls are captured to diag.log. The constructor
@@ -90,6 +90,9 @@ async function bootstrap(): Promise<void> {
   const _diagLog = DiagLogService.getInstance();
 
   const app = AppService.getInstance();
+  // macOS can deliver open-url before ready, including on a cold launch.
+  app.emitOpenUrl();
+  await sentryInitialization;
   const mainWindow = MainWindowService.getInstance();
   const overlay = OverlayService.getInstance();
   const _appSetup = AppSetupService.getInstance();

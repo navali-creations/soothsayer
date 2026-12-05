@@ -51,16 +51,18 @@ describe("PoE process helper contracts", () => {
       `const HELPER_TITLE: &str = "${manifest.processTitle}";`,
     );
     expect(protocolAssertion).toContain('state.game !== "poe1"');
-    expect(ciWorkflow).toContain("os: [ubuntu-latest, windows-latest]");
+    expect(ciWorkflow).toContain(
+      "os: [ubuntu-latest, windows-latest, macos-15]",
+    );
     expect(ciWorkflow).toContain("scripts/run-msvc-cargo.mjs");
     expect(ciWorkflow).toContain("runner.os == 'Windows'");
-    expect(ciWorkflow).toContain("runner.os == 'Linux'");
+    expect(ciWorkflow).toContain("runner.os != 'Windows'");
     expect(
       ciWorkflow.match(/validate-poe-process-helper-payload\.mjs/g),
-    ).toHaveLength(2);
+    ).toHaveLength(3);
     expect(
       publishWorkflow.match(/assert-poe-process-helper-packaged\.mjs/g),
-    ).toHaveLength(2);
+    ).toHaveLength(4);
     expect(
       existsSync(
         resolve(

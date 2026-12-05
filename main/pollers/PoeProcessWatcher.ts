@@ -87,7 +87,7 @@ class PoeProcessWatcher extends EventEmitter {
     this.helperRestartAttempts = 0;
     this.helperStartedAtMs = 0;
     this.registerProcessExitCleanup();
-    if (this.platform !== "win32" && this.platform !== "linux") {
+    if (!["win32", "linux", "darwin"].includes(this.platform)) {
       this.markHelperUnavailable();
       return;
     }

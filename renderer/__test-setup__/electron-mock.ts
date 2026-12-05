@@ -17,6 +17,7 @@ function mockListener() {
 
 export function createElectronMock() {
   return {
+    platform: "win32" as NodeJS.Platform,
     selectFile: vi.fn().mockResolvedValue(undefined),
 
     clientLogReader: {

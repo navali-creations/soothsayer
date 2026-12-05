@@ -13,7 +13,7 @@ const executableName =
     ? `${helperManifest.executableName}.exe`
     : helperManifest.executableName;
 const expectedSuffix = join(
-  "resources",
+  process.platform === "darwin" ? "Resources" : "resources",
   helperManifest.resourceDirectory,
   executableName,
 );

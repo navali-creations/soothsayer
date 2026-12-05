@@ -171,6 +171,13 @@ class OverlayService {
     // This avoids the Windows bug where transparent + alwaysOnTop in constructor causes invisible windows
     this.overlayWindow.setAlwaysOnTop(true, "screen-saver");
 
+    if (process.platform === "darwin") {
+      this.overlayWindow.setVisibleOnAllWorkspaces(true, {
+        visibleOnFullScreen: true,
+      });
+      this.overlayWindow.setFullScreenable(false);
+    }
+
     // Add ready-to-show handler BEFORE loading to prevent race condition
     this.overlayWindow.once("ready-to-show", () => {
       if (this.isVisible && this.overlayWindow) {

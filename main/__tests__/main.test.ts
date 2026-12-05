@@ -13,6 +13,7 @@ const {
   mockAppEmitSecondInstance,
   mockAppEmitRestart,
   mockAppEmitGetVersion,
+  mockAppEmitOpenUrl,
   mockAppEmitActivate,
   mockAppQuitOnAllWindowsClosed,
   mockAppBeforeQuitCloseWindowsAndDestroyElements,
@@ -44,6 +45,7 @@ const {
   mockAppEmitSecondInstance: vi.fn(),
   mockAppEmitRestart: vi.fn(),
   mockAppEmitGetVersion: vi.fn(),
+  mockAppEmitOpenUrl: vi.fn(),
   mockAppEmitActivate: vi.fn(),
   mockAppQuitOnAllWindowsClosed: vi.fn(),
   mockAppBeforeQuitCloseWindowsAndDestroyElements: vi.fn(),
@@ -124,6 +126,7 @@ vi.mock("~/main/modules/app", () => {
     emitSecondInstance: mockAppEmitSecondInstance,
     emitRestart: mockAppEmitRestart,
     emitGetVersion: mockAppEmitGetVersion,
+    emitOpenUrl: mockAppEmitOpenUrl,
     emitActivate: mockAppEmitActivate,
     quitOnAllWindowsClosed: mockAppQuitOnAllWindowsClosed,
     beforeQuitCloseWindowsAndDestroyElements:
@@ -320,6 +323,20 @@ describe("main.ts", () => {
 
   // ─── Sentry Initialization ──────────────────────────────────────────────
 
+  it("registers the Mac callback before asynchronous startup completes", async () => {
+    let finishSentry: (() => void) | undefined;
+    mockSentryInitialize.mockReturnValue(
+      new Promise<void>((resolve) => {
+        finishSentry = resolve;
+      }),
+    );
+    const mainModule = await import("../main");
+    expect(mockAppEmitOpenUrl).toHaveBeenCalledOnce();
+    expect(mockWhenReady).not.toHaveBeenCalled();
+    finishSentry?.();
+    await mainModule.mainReady;
+  });
+
   describe("Sentry initialization", () => {
     it("should get the SentryService singleton and call initialize at module load", async () => {
       const _capture = setupWhenReadyCapture();
@@ -342,6 +359,7 @@ describe("main.ts", () => {
           emitSecondInstance: mockAppEmitSecondInstance,
           emitRestart: mockAppEmitRestart,
           emitGetVersion: mockAppEmitGetVersion,
+          emitOpenUrl: mockAppEmitOpenUrl,
           emitActivate: mockAppEmitActivate,
           quitOnAllWindowsClosed: mockAppQuitOnAllWindowsClosed,
           beforeQuitCloseWindowsAndDestroyElements:
